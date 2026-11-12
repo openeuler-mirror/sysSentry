@@ -10,6 +10,7 @@
 
 #include <sys/time.h>
 #include <stdbool.h>
+#include <stddef.h>
  
 #define ALARM_INFO_MAX_PARAS_LEN 8192
 #define MAX_STRERROR_SIZE 1024

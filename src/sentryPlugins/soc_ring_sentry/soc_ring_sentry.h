@@ -18,6 +18,10 @@
 #ifndef __SOC_RING_SENTRY_H
 #define __SOC_RING_SENTRY_H
 
+#include <stdint.h>
+#include <stdbool.h>
+#include "register_xalarm.h"
+
 #define TOOL_NAME "soc_ring_sentry"
 
 enum handle_level {
