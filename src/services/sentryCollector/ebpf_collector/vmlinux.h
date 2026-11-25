@@ -5,6 +5,8 @@
 #include "vmlinux_x86_64.h"
 #elif defined(__TARGET_ARCH_arm64)
 #include "vmlinux_aarch64.h"
+#elif defined(__TARGET_ARCH_loongarch) || defined(__TARGET_ARCH_loongarch64)
+#include "vmlinux_loongarch64.h"
 #endif
 
 #endif

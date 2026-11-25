@@ -6,6 +6,11 @@ ARCH := $(shell uname -m | sed 's/x86_64/x86/' | sed 's/aarch64/arm64/' | sed 's
 # 定义内核态编译选项
 KERNEL_CFLAGS = -O2 -g -target bpf -D__TARGET_ARCH_$(ARCH)
 
+ifeq ($(ARCH), loongarch64)
+# bpf_tracing.h需要 __TARGET_ARCH_loongarch，vmlinux.h 分发用 __TARGET_ARCH_loongarch64，两者都定义
+KERNEL_CFLAGS += -D__TARGET_ARCH_loongarch
+endif
+
 # 定义用户态编译选项
 USER_CFLAGS = -g -fstack-protector-strong -D_FORTIFY_SOURCE=2 -O2 -Wall -fPIE -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack
 USER_LDFLAGS = -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack -pie -lbpf
