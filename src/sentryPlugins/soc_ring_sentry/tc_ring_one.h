@@ -17,6 +17,11 @@
 
 #ifndef __TC_RING_ONE_H__
 #define __TC_RING_ONE_H__
+
+#include <stdint.h>
+#include <stdbool.h>
+#include <stddef.h>
+
 #include "soc_ring_sentry.h"
 
 

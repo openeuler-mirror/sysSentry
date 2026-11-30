@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <sched.h>
+#include <string.h>
 #include "cat_structs.h"
 
 #define CPU_PATH_FORMAT "/sys/devices/system/cpu/cpu%d/online"

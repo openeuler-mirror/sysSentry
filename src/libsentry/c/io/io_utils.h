@@ -8,7 +8,6 @@
 #ifndef SYSSENTRY_IO_UTILS_H
 #define SYSSENTRY_IO_UTILS_H
 
-#include <unistd.h>
 #include <stddef.h>
 #include <sys/types.h>
 
