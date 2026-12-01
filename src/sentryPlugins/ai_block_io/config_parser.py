@@ -129,7 +129,7 @@ class ConfigParser:
                 default_value,
             )
             value = default_value
-        if not value:
+        if value is None or value == "":
             logging.critical(
                 "the value of %s is empty, ai_block_io plug will exit.", print_key
             )
