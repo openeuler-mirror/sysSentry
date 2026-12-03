@@ -140,6 +140,34 @@ class Test(unittest.TestCase):
             self.assertFalse(median.is_slow_io_event(data)[0][0])
         self.assertTrue(median.is_slow_io_event(25)[0])
 
+    def test_sliding_window_does_not_alarm_before_window_is_full(self):
+        not_continuous = NotContinuousSlidingWindow(5, 3, 40, 15)
+        for _ in range(3):
+            self.assertFalse(not_continuous.is_slow_io_event(100)[0][0])
+
+        continuous = ContinuousSlidingWindow(5, 3, 40, 15)
+        for _ in range(3):
+            self.assertFalse(continuous.is_slow_io_event(100)[0][0])
+
+        median = MedianSlidingWindow(5, 3, 40, 15)
+        self.assertFalse(median.is_slow_io_event(100)[0][0])
+
+    def test_sliding_window_still_alarms_after_window_is_full(self):
+        not_continuous = NotContinuousSlidingWindow(5, 3, 40, 15)
+        for data in (10, 10, 100, 100):
+            not_continuous.is_slow_io_event(data)
+        self.assertTrue(not_continuous.is_slow_io_event(100)[0][0])
+
+        continuous = ContinuousSlidingWindow(5, 3, 40, 15)
+        for data in (10, 10, 100, 100):
+            continuous.is_slow_io_event(data)
+        self.assertTrue(continuous.is_slow_io_event(100)[0][0])
+
+        median = MedianSlidingWindow(5, 3, 40, 15)
+        for data in (10, 10, 100, 100):
+            median.is_slow_io_event(data)
+        self.assertTrue(median.is_slow_io_event(100)[0][0])
+
     def test_parse_collect_data(self):
         collect = {
             "read": [1.0, 2.0, 3.0, 4.0],

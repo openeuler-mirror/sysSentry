@@ -70,9 +70,9 @@ class SlidingWindow:
 class NotContinuousSlidingWindow(SlidingWindow):
     def is_slow_io_event(self, data):
         is_abnormal_period = super().push(data)
-        is_slow_io_event = False
         if len(self._io_data_queue) < self._queue_length or (self._ai_threshold is None and self._abs_threshold is None):
-            is_slow_io_event = False
+            return (False, is_abnormal_period), self._io_data_queue, self._ai_threshold, self._abs_threshold, self._avg_lim
+        is_slow_io_event = False
         if self._io_data_queue_abnormal_tag.count(True) >= self._queue_threshold:
             is_slow_io_event = True
         return (is_slow_io_event, is_abnormal_period), self._io_data_queue, self._ai_threshold, self._abs_threshold, self._avg_lim
@@ -84,9 +84,9 @@ class NotContinuousSlidingWindow(SlidingWindow):
 class ContinuousSlidingWindow(SlidingWindow):
     def is_slow_io_event(self, data):
         is_abnormal_period = super().push(data)
-        is_slow_io_event = False
         if len(self._io_data_queue) < self._queue_length or (self._ai_threshold is None and self._abs_threshold is None):
-            is_slow_io_event = False
+            return (False, is_abnormal_period), self._io_data_queue, self._ai_threshold, self._abs_threshold, self._avg_lim
+        is_slow_io_event = False
         consecutive_count = 0
         for tag in self._io_data_queue_abnormal_tag:
             if tag:
@@ -105,9 +105,9 @@ class ContinuousSlidingWindow(SlidingWindow):
 class MedianSlidingWindow(SlidingWindow):
     def is_slow_io_event(self, data):
         is_abnormal_period = super().push(data)
-        is_slow_io_event = False
         if len(self._io_data_queue) < self._queue_length or (self._ai_threshold is None and self._abs_threshold is None):
-            is_slow_io_event = False
+            return (False, is_abnormal_period), self._io_data_queue, self._ai_threshold, self._abs_threshold, self._avg_lim
+        is_slow_io_event = False
         median = np.median(self._io_data_queue)
         if (self._ai_threshold is not None and median > self._ai_threshold) or (self._abs_threshold is not None and median > self._abs_threshold):
             is_slow_io_event = True
