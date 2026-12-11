@@ -164,6 +164,10 @@ def set_urma_proc(server_eid, client_jetty_id):
             logging.error("Invalid args for server_eid, server_eid is empty string")
             return -1
         server_eid_list_i = server_eid_i.split(",")
+        if len(server_eid_list_i) > MAX_NODES:
+            logging.error("Invalid args for server_eid, the number of eids per die exceeds the maximum (%d).",
+                          MAX_NODES)
+            return -1
         for eid_i in server_eid_list_i:
             if len(eid_i.strip()) != MAX_URMA_EID_LENGTH:
                 logging.error(
