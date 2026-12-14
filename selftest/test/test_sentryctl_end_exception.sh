@@ -26,7 +26,8 @@ function do_test() {
 
     start_line=$(expr $(wc -l < /var/log/sysSentry/sysSentry.log) + 1)
     sentryctl stop test_end_exception
-    expect_eq $? 0
+    # 异常的task_stop命令，stop命令必然失败
+    expect_eq $? 255
     end_line=$(wc -l < /var/log/sysSentry/sysSentry.log)
     
     sed -n "${start_line}, ${end_line}p" /var/log/sysSentry/sysSentry.log > ${tmp_log}
