@@ -65,7 +65,11 @@ def result_output_format(res_data):
 
 def mod_list_output_format(res_data):
     """format output list"""
-    mod_list = json.loads(res_data)
+    try:
+        mod_list = json.loads(res_data)
+    except json.JSONDecodeError:
+        print(res_data)
+        return
     print("oneshot:")
     for mod in mod_list['ONESHOT']:
         print(f"\t {mod}")
@@ -85,6 +89,8 @@ def res_output_handle(res_struct, req_type):
         result_output_format(res_struct['data'])
     elif req_type == 'get_alarm':
         result_output_format(res_struct['data'])
+    elif res_struct['ret'] == "failed":
+        print(res_struct['data'])
 
 
 def res_msg_serial(res_msg):
@@ -269,6 +275,6 @@ if __name__ == '__main__':
 
     if result_struct['ret'] != "success":
         print(result_struct['ret'])
-        print(result_struct['data'])
-        sys.exit(-1)
     res_output_handle(result_struct, req_msg_struct['type'])
+    if result_struct['ret'] != "success":
+        sys.exit(-1)

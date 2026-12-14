@@ -15,12 +15,12 @@ function pre_test() {
 }
 
 function do_test() {
-
     sentryctl status test_sentryctl_reload 2>&1 | tee ${tmp_log} | cat
-    expect_true "grep -E '(status: WAITING | RUNNING)' ${tmp_log}"
+    expect_true "grep -E '(status: RUNNING)' ${tmp_log}"
 
     sentryctl start test_sentryctl_reload
-    expect_eq $? 0
+    # 周期性任务，服务启动时默认任务就拉起（onstart配置）, 再次执行start必然会失败（没有配置conflict的前提下）
+    expect_eq $? 255
 
     add_test_config "test_task" "pkill test_task" "period" 60 5 "test_sentryctl_reload"
     expect_eq $? 0

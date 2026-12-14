@@ -20,7 +20,7 @@ function common_pre_test() {
 
     systemctl start xalarmd.socket xalarmd.service
     systemctl start sysSentry.socket sysSentry.service
-    sleep 1
+    sleep 3
 }
 
 function update_test_config() {
