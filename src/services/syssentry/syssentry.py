@@ -523,12 +523,24 @@ def sigchld_handler(signum, _f):
             logging.info("No child process left to wait for - all have been reaped")
             break
 
+        if child_pid == 0:
+            # WNOHANG: children exist but none changed state (a SIGCHLD can
+            # arrive for a stopped/continued child, or one already reaped by
+            # subprocess.run).  Re-entering the loop would spin forever in the
+            # signal handler and block the main epoll loop.
+            logging.debug("no child state change, stop reaping")
+            break
+
         try:
             logging.debug("sigchld pid :%d", child_pid)
             task = get_task_by_pid(child_pid)
             if not task:
-                logging.debug("pid %d cannot find task, ignore", child_pid)
-                break
+                # The stop path and other helpers spawn children that are
+                # not registered in TasksMap.  Keep draining the wait queue
+                # so a tracked task that exited in the same signal window
+                # is still reaped and its runtime status is updated.
+                logging.debug("pid %d cannot find task, keep reaping", child_pid)
+                continue
             logging.debug("task name %s", task.name)
             if os.WIFEXITED(child_status):
                 # exit normally with exit() syscall
