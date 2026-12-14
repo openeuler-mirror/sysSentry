@@ -213,8 +213,8 @@ def read_config_stage(config, stage, iotype_list, curr_disk_type):
     if not config.has_section(section_name):
         return res
 
-    for key in config[section_name]:
-        if config[stage][key].isdecimal():
-            res[key] = int(config[stage][key])
+    for key, value in config[section_name].items():
+        if value.isdecimal():
+            res[key] = int(value)
 
     return res
