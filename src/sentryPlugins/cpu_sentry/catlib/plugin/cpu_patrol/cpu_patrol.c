@@ -12,10 +12,23 @@
 #include "io_utils.h"
 
 pthread_mutex_t g_start_mutex = PTHREAD_MUTEX_INITIALIZER;
-pthread_mutex_t g_stop_mutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t g_stop_flag_mutex = PTHREAD_MUTEX_INITIALIZER;
 unsigned short g_CONVERT_TO_PERCENTAGE = 100;
 bool g_stop_flag = false;
+/* Async-signal-safe flag set only by the SIGTERM/SIGINT handler. The handler
+ * must not touch stdio (the CAT_LOG macros, puts) or mutexes, so it only sets
+ * this flag. The run() loop polls it for loop control (to exit promptly on a
+ * signal); start() performs the actual stop work (sysfs write, logging) on the
+ * main thread after run() returns -- covering both signals seen inside the
+ * loop and signals that arrive after run() has exited the loop (which would
+ * otherwise be silently dropped, since run() no longer polls). volatile
+ * sig_atomic_t is the only type guaranteed safe to write in a signal handler
+ * and read from another (here, the same) thread. */
+volatile sig_atomic_t g_sig_stop_flag = 0;
+
+/* Forward declaration: start() calls stop() on the signal-exit path, but
+ * stop() is defined below start(). */
+cat_return_t stop(void);
 
 
 static void set_stop_flag(bool flag)
@@ -197,8 +210,7 @@ static cat_return_t run(const cpu_patrol_para *patrol_para)
     if (ret != CAT_OK) {
         return ret;
     }
-    (void) signal(SIGTERM, lib_cpu_patrol_stop); // kill
-    (void) signal(SIGINT, lib_cpu_patrol_stop);  // ctrl+c
+
     // 分多次进行巡检，防止巡检调度进程被杀掉后，内核态的巡检还长时间未结束。内核一次巡检的时长跟PATROL_TIMES_PER_ITERATION成正比
     const int wait_time = 500 * 1000; // 等待500毫秒
 
@@ -216,7 +228,7 @@ static cat_return_t run(const cpu_patrol_para *patrol_para)
     }
     time_t start_time = mktime(&start_tm);
 
-    while (!g_stop_flag) {
+    while (!g_stop_flag && !g_sig_stop_flag) {
         struct timespec end_timespec;
         int end_time_ret = clock_gettime(CLOCK_MONOTONIC, &end_timespec);
         if (end_time_ret == -1) {
@@ -239,13 +251,19 @@ static cat_return_t run(const cpu_patrol_para *patrol_para)
             break;
         }
         // 巡检是异步下发的，等待500毫秒，巡检开始执行后，再查询结果
+        // usleep会被信号中断(EINTR)并提前返回，从而及时检查g_sig_stop_flag
         usleep(wait_time);
         // 等待巡检结束，每500毫秒查询一次
-        while (is_patrol_running()) {
+        while (is_patrol_running() && !g_sig_stop_flag) {
             usleep(wait_time);
         }
         handle_patrol_result();
+
+        if (g_sig_stop_flag) {
+            break;
+        }
     }
+
     return CAT_OK;
 }
 
@@ -270,9 +288,23 @@ cat_return_t start(const char *cpumask, int cpu_utility, int patrol_second, cpu_
 
     // 3、执行巡检
     ret = run(&patrol_para);
-    if (ret != CAT_OK) {
-        return ret;
+
+    // 收到停止信号时在主线程执行真正的关闭动作（写 sysfs 关闭内核巡检、记日志），
+    // 绝不在信号处理函数中执行这些非 async-signal-safe 的操作。
+    if (g_sig_stop_flag) {
+        // 检查 stop() 返回值：它写 sysfs(start_patrol=false) 关闭内核巡检，若失败则内核
+        // 巡检仍在运行。此时不能日志谎报"已停止"，必须以 ERROR 如实记录，便于运维处置。
+        cat_return_t stop_ret = stop();
+        if (stop_ret != CAT_OK) {
+            CAT_LOG_E("Stop cpu patrol failed after signal, kernel patrol may still be running");
+        } else {
+            CAT_LOG_I("Cpu patrol stopped by signal");
+        }
     }
+
+    // 检查run执行结果
+    if (ret != CAT_OK)
+        return ret;
 
     // 4、返回巡检结果
     return get_patrol_result(cpu_set);
@@ -293,6 +325,13 @@ cat_return_t lib_cpu_patrol_start(const char *cpumask, int cpu_utility, const in
         return CAT_ALREADY_RUNNING;
     }
 
+    // 先清除上一次运行遗留的停止信号标志，再注册信号处理函数。
+    // 若清零放在 signal() 注册之后，则注册后、清零前到达的 SIGTERM/SIGINT 会被
+    // 处理函数置位、随即又被本行清零而静默丢弃，巡检将跑满 patrol_second。
+    g_sig_stop_flag = 0;
+    (void) signal(SIGTERM, lib_cpu_patrol_stop); // kill
+    (void) signal(SIGINT, lib_cpu_patrol_stop);  // ctrl+c
+
     cat_return_t ret = start(cpumask, cpu_utility, patrol_second, cpu_set);
 
     if (pthread_mutex_unlock(&g_start_mutex) != 0) {
@@ -304,17 +343,16 @@ cat_return_t lib_cpu_patrol_start(const char *cpumask, int cpu_utility, const in
 
 void lib_cpu_patrol_stop(int sig)
 {
-    puts("system will stop cpu patrol soon");
-    // 正在停止巡检，返回成功
-    if (pthread_mutex_trylock(&g_stop_mutex) != 0) {
-        return;
-    }
-
-    stop();
-
-    if (pthread_mutex_unlock(&g_stop_mutex) != 0) {
-        CAT_LOG_E("pthread_mutex_unlock g_stop_mutex failed.");
-    }
+    /* Async-signal-safe handler for SIGTERM/SIGINT.
+     * Only set the volatile sig_atomic_t flag here. Inside the patrol loop,
+     * run() polls it (within at most one wait_time/500ms interval, since the
+     * signal also interrupts usleep via EINTR) to exit the loop promptly.
+     * start() then performs the actual stop work -- writing /sys/.../start_patrol,
+     * logging -- on the main thread after run() returns, so a signal received
+     * even after the loop has exited (no longer polled by run()) still triggers
+     * the kernel-patrol shutdown instead of being silently dropped.
+     */
+    g_sig_stop_flag = 1;
 }
 
 
