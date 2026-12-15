@@ -19,7 +19,7 @@ const int BMCPLU_PATROL_MIN = 60;
 const int BMCPLU_PATROL_MAX = 3600;
 const int BMCPLU_PATROL_DEFAULT = 60;
 const int BMCPLU_CONFIG_CHECK_CYCLE = 10;
-const int BMCPLU_DEFAULT_SLEEP_CYCLE = 3; // seconds
+const int BMCPLU_DEFAULT_SLEEP_CYCLE = 1; // seconds
 const int BMCPLU_LOGFILE_CHECK_CYCLE = 30; // second
 const int BMCPLU_DEFAULT_ALARM_ID = 1015;
 }
