@@ -781,7 +781,23 @@ static bool hbm_flat_mode_validate(const struct hisi_common_error_section *err)
 
 int decode_hisi_common_section(struct ras_non_standard_event *event)
 {
-    const struct hisi_common_error_section *err = (struct hisi_common_error_section *)event->error;
+    const struct hisi_common_error_section *err = NULL;
+
+    if (event == NULL || event->error == NULL ||
+        event->length < sizeof(struct hisi_common_error_section)) {
+        log(LOG_ERROR, "Invalid hisi common error section\n");
+        return -1;
+    }
+
+    err = (const struct hisi_common_error_section *)event->error;
+
+    /* The register array must be fully contained in the event buffer before it is accessed. */
+    if (err->reg_array_size < sizeof(uint32_t) ||
+        err->reg_array_size > event->length - sizeof(struct hisi_common_error_section)) {
+        log(LOG_ERROR, "Invalid register array size %u, event length %u\n",
+            err->reg_array_size, event->length);
+        return -1;
+    }
 
     if (hbm_repair_validate(err)) {
         write_fault_info_to_flash(err);
