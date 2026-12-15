@@ -33,10 +33,7 @@ void HandleSignal(int sig)
 {
     if (sig == SIGTERM || sig == SIGINT) {
         g_exit = true;
-        BMC_LOG_INFO << "Receive signal SIGTERM or SIGINT, exit.";
-        g_cv.notify_all();
     }
-    return;
 }
 
 void SetSignalHandler()
@@ -195,10 +192,11 @@ int main(int argc, char* argv[])
         }
         if (!ras_sentry.IsRunning()) {
             g_exit = true;
-            g_cv.notify_all();
             break;
         }
     }
+    g_cv.notify_all();
+    BMC_LOG_INFO << "bmc_ras_sentry main loop exited.";
     ras_sentry.Stop();
     if (configMonitor.joinable()) {
         configMonitor.join();
