@@ -12,8 +12,10 @@
 import unittest
 import tempfile
 import os
+import configparser
 
 from syssentry.load_mods import (
+    parse_heartbeat_conf,
     validate_alarm_id,
     validate_alarm_clear_time,
     validate_env_file,
@@ -162,6 +164,28 @@ class TestValidateConflict(unittest.TestCase):
         self.assertEqual(validate_conflict("test_mod", "  "), DEFAULT_CONFLICT)
         self.assertEqual(validate_conflict("test_mod", "updown"), DEFAULT_CONFLICT)
         self.assertEqual(validate_conflict("test_mod", "up kill"), DEFAULT_CONFLICT)
+
+
+class TestParseHeartbeatConf(unittest.TestCase):
+    """Heartbeat interval parsing must distinguish disabled from too short."""
+
+    @staticmethod
+    def heartbeat_conf(value):
+        mod_conf = configparser.ConfigParser()
+        mod_conf.read_string("[common]\nheartbeat_interval = %s\n" % value)
+        return mod_conf
+
+    def test_invalid_values_disable_heartbeat(self):
+        for value in ("0", "-5", "abc"):
+            with self.subTest(value=value):
+                self.assertEqual(parse_heartbeat_conf(self.heartbeat_conf(value)), -1)
+
+    def test_positive_values_below_minimum_are_clamped(self):
+        self.assertEqual(parse_heartbeat_conf(self.heartbeat_conf("30")), 60)
+
+    def test_valid_values_are_preserved(self):
+        self.assertEqual(parse_heartbeat_conf(self.heartbeat_conf("60")), 60)
+        self.assertEqual(parse_heartbeat_conf(self.heartbeat_conf("120")), 120)
 
 
 class TestDefaultValues(unittest.TestCase):
