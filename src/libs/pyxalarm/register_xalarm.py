@@ -83,17 +83,20 @@ class AlarmRegister:
             return None
 
     def alarm_recv(self):
+        buf = bytearray()
         while not self.thread_should_stop:
             try:
-                data = self.socket.recv(ALARM_REPORT_LEN)
-                if not data:
+                chunk = self.socket.recv(ALARM_REPORT_LEN - len(buf))
+                if not chunk:
                     logging.error("connection closed by xalarmd, maybe connections reach max num or service stopped.")
                     self.thread_should_stop = True
                     break
-                if len(data) != ALARM_REPORT_LEN:
-                    logging.warning("server receive report msg length wrong %d", len(data))
+                buf.extend(chunk)
+                if len(buf) < ALARM_REPORT_LEN:
                     continue
 
+                data = bytes(buf)
+                buf.clear()
                 alarm_info = alarm_bin2stu(data)
                 self.put_alarm_info(alarm_info)
             except (BlockingIOError) as e:
