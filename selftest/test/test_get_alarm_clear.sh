@@ -24,6 +24,8 @@ inspect_conf="/etc/sysSentry/inspect.conf"
 sysSentry_log="/var/log/sysSentry/sysSentry.log"
 
 function pre_test() {
+    [ ! -f /usr/include/xalarm/register_xalarm.h ] && yum install -y libxalarm-devel
+
     kill -9 `ps aux|grep syssentry|grep -v grep|awk '{print $2}'` 2>/dev/null
 
     rm -rf ./checklog test/xalarm/send_demo
