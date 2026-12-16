@@ -142,7 +142,7 @@ def parse_heartbeat_conf(mod_conf):
         logging.error("heartbeat interval %d is invalid", heartbeat_interval)
         heartbeat_interval = -1
 
-    if heartbeat_interval < 60:
+    if 0 < heartbeat_interval < 60:
         logging.warning("heartbeat_interval cannot be less than 60, set to 60")
         heartbeat_interval = 60
 
