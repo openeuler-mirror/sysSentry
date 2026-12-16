@@ -37,7 +37,7 @@ static int find_processes_by_device(const char *obmm_shmdev_name, pid_t **pids)
     char command[COMMAND_STR_MAX_LEN];
     FILE *fp;
     char line[COMMAND_OUTPUT_LINE_MAX_LEN];
-    int capacity = ID_CAPACITY;
+    size_t capacity = ID_CAPACITY;
     int found = 0;
 
     if (!obmm_shmdev_name) {
@@ -77,12 +77,12 @@ static int find_processes_by_device(const char *obmm_shmdev_name, pid_t **pids)
         }
 
         if (!duplicate) {
-            if (found >= capacity) {
-                capacity *= 2;
-                if (capacity > SIZE_MAX / sizeof(pid_t)) {
+            if ((size_t)found >= capacity) {
+                if (capacity > SIZE_MAX / 2 / sizeof(pid_t)) {
                     logging_error("capacity is too long");
                     break;
                 }
+                capacity *= 2;
                 pid_t *new_pids = realloc(*pids, capacity * sizeof(pid_t));
                 if (!new_pids) {
                     logging_error("realloc failed\n");
@@ -169,7 +169,7 @@ static int check_process_mapping(const char *obmm_shmdev_name, pid_t pid, unsign
 {
     char p_task_path[MAX_PATH];
     struct dirent *entry;
-    int capacity = ID_CAPACITY;
+    size_t capacity = ID_CAPACITY;
     int found = 0;
 
     *tids = malloc(capacity * sizeof(pid_t));
@@ -194,12 +194,12 @@ static int check_process_mapping(const char *obmm_shmdev_name, pid_t pid, unsign
             logging_debug("start to check /proc/%d/task/%d/maps\n", pid, tid);
             snprintf(tid_maps_path, sizeof(tid_maps_path), "/proc/%d/task/%d/maps", pid, tid);
             if (is_accessing_faulty_address(obmm_shmdev_name, tid_maps_path, obmm_offset, virt_addr)) {
-                if (found >= capacity) {
-                    capacity *= 2;
-                    if (capacity > SIZE_MAX / sizeof(pid_t)) {
-                        logging_error("capacity is too loncapacity is too long");
+                if ((size_t)found >= capacity) {
+                    if (capacity > SIZE_MAX / 2 / sizeof(pid_t)) {
+                        logging_error("capacity is too long");
                         break;
                     }
+                    capacity *= 2;
                     pid_t *new_tids = realloc(*tids, capacity * sizeof(pid_t));
                     if (!new_tids) {
                         logging_error("realloc new_tids failed\n");
