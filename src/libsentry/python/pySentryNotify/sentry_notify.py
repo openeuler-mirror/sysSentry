@@ -48,6 +48,7 @@ def xalarm_report(alarm_id, alarm_level, alarm_type, puc_paras) -> bool:
     if not check_params(alarm_id, alarm_level, alarm_type, puc_paras):
         return False
 
+    sock = None
     try:
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
 
@@ -62,7 +63,8 @@ def xalarm_report(alarm_id, alarm_level, alarm_type, puc_paras) -> bool:
         logging.error(f"error occurs when sending msg.")
         return False
     finally:
-        sock.close()
+        if sock is not None:
+            sock.close()
     
     return True
 
