@@ -872,6 +872,7 @@ re_register:
             logging_info("Get msg: alarm_type: %d\n", al_msg->usAlarmId);
         }
 
+        memset(&smh_msg, 0, sizeof(smh_msg));
         ret = convert_str_to_smh_msg(al_msg, &smh_msg);
         if (ret < 0) {
             logging_warn("Convert str failed: Bad format '%s', skip it\n", al_msg->pucParas);
