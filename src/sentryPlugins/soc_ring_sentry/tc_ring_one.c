@@ -536,6 +536,8 @@ int tc_ring_one_main(uint64_t mem_size, uint64_t loop_cnt, uint64_t delay,
     struct tc_ring_one_config tc_config = { 0 };
     int ret;
 
+    srandom(time(NULL) ^ getpid());
+
     tc_config.mem_size = mem_size;
     tc_config.loop_cnt = loop_cnt;
     tc_config.delay_ms = delay;
