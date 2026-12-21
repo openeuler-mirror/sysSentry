@@ -301,24 +301,11 @@ void setLogLevel(const char *levelStr) {
 
 int check_for_device(const char *device_name) {
     char path[256];
+    struct stat st;
+
     snprintf(path, sizeof(path), "/sys/block/%s", device_name);
-
-    DIR *dir = opendir(path);
-    if (dir == NULL) {
-        return 0; 
-    }
-
-    struct dirent *entry;
-    while ((entry = readdir(dir)) != NULL) {
-        struct stat statbuf;
-        if (stat(path, &statbuf) == 0) {
-            if (S_ISDIR(statbuf.st_mode)) {
-                closedir(dir);
-                return 1;
-            }
-        }
-    }
-    closedir(dir);
+    if (stat(path, &st) == 0 && S_ISDIR(st.st_mode))
+        return 1;
     return 0;
 }
 
