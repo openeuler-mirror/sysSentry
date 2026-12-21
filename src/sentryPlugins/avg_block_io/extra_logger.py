@@ -27,6 +27,10 @@ STAGE_GROUPS = {
 
 PATTERN = re.compile(r'(\w+):\s*\[([0-9.,]+)\]')
 
+# Number of latency buckets the collector reports per sampling period
+# (0-1ms / 1-10ms / 10-100ms / 100ms-1s / 1-3s / >3s).
+DISK_LATENCY_BUCKETS = 6
+
 
 def init_extra_logger(log_path, log_level, log_format):
     global extra_logger
@@ -185,8 +189,16 @@ def extra_iodump_log(msg):
 
     last_bio_record = {}
     for window in bio_data:
+        # The collector writes None for a missing period and may leave a
+        # malformed row; skip those instead of crashing before xalarm_report().
+        if not isinstance(window, list):
+            continue
         for entry in window:
+            if not isinstance(entry, str):
+                continue
             parts = entry.split(',')
+            if len(parts) != 5:
+                continue
             task_name, pid, io_stack, bio_ptr, start_ago = parts
             if io_stack in stack_to_stage:
                 stage = stack_to_stage[io_stack]
@@ -210,18 +222,29 @@ def extra_disk_log(msg):
         extra_logger.error(f"Failed to parse disk data: {e}")
         return
 
-    if not rq_driver_data[0]:
+    if not rq_driver_data:
+        return
+
+    # A period whose collector call failed is recorded as an empty list, and a
+    # period missing this disk/stage is recorded as None. Only complete bucket
+    # rows can be summed, and the average must divide by the periods that were
+    # actually measured.
+    periods = [
+        period for period in rq_driver_data
+        if isinstance(period, list) and len(period) >= DISK_LATENCY_BUCKETS
+    ]
+    if not periods:
         return
 
     extra_logger.warning(f"disk latency:")
     header = f"{'0-1ms':>12} {'1-10ms':>12} {'10-100ms':>15} {'100ms-1s':>15} {'1-3s':>12} {'>3s':>12}"
     extra_logger.warning(header)
 
-    total_data = [0] * 6
-    for period_data in rq_driver_data:
-        for i in range(6):
+    total_data = [0] * DISK_LATENCY_BUCKETS
+    for period_data in periods:
+        for i in range(DISK_LATENCY_BUCKETS):
             total_data[i] += period_data[i]
-    num_periods = len(rq_driver_data)
+    num_periods = len(periods)
     avg_data = [total // num_periods for total in total_data]
     extra_logger.warning(
         f"{avg_data[0]:>12} {avg_data[1]:>12} {avg_data[2]:>15}"
