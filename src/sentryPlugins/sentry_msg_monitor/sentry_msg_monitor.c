@@ -40,6 +40,7 @@
 #define DEFAULT_LOG_LEVEL LOG_INFO
 #define MAX_RETRY_NUM 3
 #define RETRY_PERIOD 1
+#define READ_ERR_LOG_INTERVAL 5
 #define XALARM_GENERAL_MSG_ITEM_CNT 2 // msgid_res
 #define XALARM_PANIC_MSG_ITEM_CNT 4 // msgid_{cna:cna,eid:eid}_res
 #define PHYS_ADDR_HEX_STR_MAX_LEN 20
@@ -630,10 +631,43 @@ static void sender_cleanup(void* arg)
     logging_info("Sender thread cleanup over\n");
 }
 
+struct read_err_log_state {
+    time_t last_log_time;
+    int last_errno;
+    unsigned long suppressed;
+};
+
+static void log_read_error_ratelimited(struct read_err_log_state *state, int err_no)
+{
+    time_t now = time(NULL);
+
+    if (state->last_log_time != 0 && state->last_errno == err_no &&
+        now - state->last_log_time < READ_ERR_LOG_INTERVAL) {
+        state->suppressed++;
+        return;
+    }
+
+    if (state->suppressed > 0) {
+        logging_warn("Read dev failed, %lu similar errors suppressed in the last %d seconds\n",
+                     state->suppressed, READ_ERR_LOG_INTERVAL);
+    }
+
+    if (err_no == ERESTART || err_no == EINTR) {
+        logging_warn("Read dev failed, return code (%d): try to read the next one msg from kernel\n", err_no);
+    } else if (err_no == EAGAIN) {
+        logging_warn("Read dev failed, return code (%d): kernel queue is full, try to read again\n", err_no);
+    }
+
+    state->last_log_time = now;
+    state->last_errno = err_no;
+    state->suppressed = 0;
+}
+
 static void* sender_thread(void* arg)
 {
     int ret, retry_num;
     struct sender_cleanup_data scd = {0};
+    struct read_err_log_state read_err_log = {0};
 
     pthread_cleanup_push(sender_cleanup, &scd);
 
@@ -659,11 +693,16 @@ static void* sender_thread(void* arg)
         errno = 0;
         ret = read(fd, &smh_msg, sizeof(struct sentry_msg_helper_msg));
         if (ret != sizeof(struct sentry_msg_helper_msg)) {
-            if (errno == ERESTART || errno == EFAULT) {
-                logging_warn("Read dev failed, return code (%d): try to read the next one msg from kernel\n", errno);
+            if (errno == EFAULT) {
+                logging_error("Read dev failed, return code (%d): bad address\n", errno);
+                goto sender_err;
+            } else if (errno == ERESTART || errno == EINTR) {
+                log_read_error_ratelimited(&read_err_log, errno);
+                usleep(1000);
                 continue;
             } else if (errno == EAGAIN) {
-                logging_warn("Read dev failed, return code (%d): kernel queue is full, try to read again\n", errno);
+                log_read_error_ratelimited(&read_err_log, errno);
+                usleep(1000);
                 continue;
             } else {
                 logging_error("Read dev failed, return code %d\n", errno);
