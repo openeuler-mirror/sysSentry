@@ -4,6 +4,12 @@
 
 - Only the AArch64 architecture is supported.
 
+## Usage Restrictions
+
+- For latency-sensitive services, enabling this inspection feature is not recommended.
+
+  When the STL inspection program runs, the `cpu_utility` parameter sets the upper limit of its CPU utilization to limit the impact on service performance. Under normal circumstances, the performance impact of STL inspection is comparable to this configured value, for example, when `cpu_utility` is set to 1%, the CPU utilization is capped at 1% and the performance impact is also approximately 1%. However, for latency-sensitive services, the actual performance impact can be far greater than this CPU utilization cap, for example, when `cpu_utility` is set to 5%, it may double the P99 latency of NIC RDMA services.
+
 ## Installing the Plugin
 
 ### Prerequisites
