@@ -21,3 +21,6 @@ test_cpu_sentry_time_jump:x86_64
 test_cpu_sentry_can_not_concurrent:x86_64
 test_cpu_sentry_longstress_001:x86_64
 test_cpu_sentry_proc_abnormal_exit_001:x86_64
+# sentry_event_test needs the sentry_reporter kernel module (aarch64 / UB only)
+test_sentry_event_oom:x86_64
+test_sentry_event_poweroff:x86_64
