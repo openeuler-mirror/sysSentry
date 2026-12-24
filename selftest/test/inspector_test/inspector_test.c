@@ -57,6 +57,7 @@ static int nonconf_start_inspect_group(unsigned int group)
 static struct cpu_inspector nonconf_inspector = {
     .name = "test",
     .start_inspect = nonconf_start_inspect_group,
+    .owner = THIS_MODULE,
 };
 
 /**
