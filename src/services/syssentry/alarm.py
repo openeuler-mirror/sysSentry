@@ -17,12 +17,17 @@ from typing import Dict, List
 from datetime import datetime, timezone
 import logging
 import json
-import sys
 
 from xalarm.register_xalarm import xalarm_register,xalarm_getid,xalarm_getlevel,xalarm_gettype,xalarm_gettime,xalarm_getdesc
 from xalarm.xalarm_api import Xalarm
 
+from .constants import MAX_ALARM_CLEAR_TIME
 from .task_map import TasksMap
+
+from .constants import (
+    MIN_ALARM_ID,
+    MAX_ALARM_ID,
+)
 
 # 告警ID映射字典，key为插件名，value为告警ID（类型为数字）
 task_alarm_id_dict: Dict[str, int] = {}
@@ -39,9 +44,6 @@ id_filter = []
 id_base = 1001
 
 MILLISECONDS_UNIT_SECONDS = 1000
-MAX_NUM_OF_ALARM_ID = 128
-MIN_ALARM_ID = 1001
-MAX_ALARM_ID = (MIN_ALARM_ID + MAX_NUM_OF_ALARM_ID - 1)
 SYSSENTRY_DOWN_ALARM_ID = 1128
 
 ALARM_CLEAR_CHECK_INTERVAL = 60
@@ -165,7 +167,7 @@ def update_alarm_list(alarm_info: Xalarm):
     finally:
         alarm_list_lock.release()
 
-def validate_alarm_id(alarm_id):
+def is_valid_alarm_id(alarm_id):
     if alarm_id is None:
         return False
     try:
@@ -177,10 +179,10 @@ def validate_alarm_id(alarm_id):
     except ValueError:
         return False
 
-def validate_alarm_clear_time(alarm_clear_time):
+def is_valid_alarm_clear_time(alarm_clear_time):
     try:
         alarm_clear_time = int(alarm_clear_time)
-        if alarm_clear_time > 0 and alarm_clear_time <= sys.maxsize:
+        if alarm_clear_time > 0 and alarm_clear_time <= MAX_ALARM_CLEAR_TIME:
             return True
         else:
             return False
@@ -193,10 +195,10 @@ def alarm_register():
     for task_type in TasksMap.tasks_dict:
         for task_name in TasksMap.tasks_dict[task_type]:
             task = TasksMap.tasks_dict[task_type][task_name]
-            if not validate_alarm_id(task.alarm_id):
+            if not is_valid_alarm_id(task.alarm_id):
                 logging.warning(f"Invalid alarm_id {task.alarm_id}: ignore {task_name} alarm")
                 continue
-            if not validate_alarm_clear_time(task.alarm_clear_time):
+            if not is_valid_alarm_clear_time(task.alarm_clear_time):
                 logging.warning(f"Invalid alarm_clear_time {task.alarm_clear_time}: ignore {task_name} alarm")
                 continue
             task.alarm_id = int(task.alarm_id)

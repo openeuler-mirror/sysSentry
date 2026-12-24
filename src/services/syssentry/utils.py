@@ -23,32 +23,22 @@ import time
 
 from datetime import datetime, timezone, timedelta
 
+from .constants import (
+    DEFAULT_ALARM_CLEAR_TIME,
+    MAX_ALARM_CLEAR_TIME,
+    TRUSTED_ENV_FILE_DIRS,
+    ENV_BLACKLIST_PATTERNS,
+    CONFLICT_VALUES_SET,
+    MIN_ALARM_ID,
+    MAX_ALARM_ID,
+)
+
 # Security: Maximum allowed message length to prevent DoS attacks
 MAX_MSG_LEN = 10 * 1024 * 1024  # 10MB
 
 # Timeouts used when killing a conflicting process and verifying it has exited.
 KILL_VERIFY_TIMEOUT = 2.0
 KILL_POLL_INTERVAL = 0.05
-
-ENV_BLACKLIST_PATTERNS = [
-    r"^LD_",                 # LD_PRELOAD, LD_LIBRARY_PATH 等（可劫持动态链接）
-    r"^MALLOC_",             # 一系列控制堆内存分配行为的变量，可能被用于触发非预期状态或拒绝服务
-    r"^BASH_ENV$",           # Bash 自动执行脚本
-    r"^ENV$",                # POSIX sh 自动执行脚本
-    r"^IFS$",                # Shell 内部字段分隔符（可能破坏命令解析）
-    r"^PATH$",               # 危险！可让子进程执行恶意程序
-    r"^PYTHONPATH$",         # 可让Python导入恶意模块
-    r"^NODE_PATH$",          # Node.js 模块路径劫持
-    r"^PERL5LIB$",           # Perl 库路径劫持
-    r"^PERL5OPT$",           # Perl解释器的启动选项环境变量
-    r"^TMPDIR$",             # 某些场景下可能导致文件覆盖
-    r"^HOME$",               # 可能改变配置文件读取路径
-    r"^HISTFILE$",           # 可能覆盖历史记录
-    r"^JAVA_TOOL_OPTIONS$",  # 此变量可以传入JVM启动参数，在程序运行前执行任意代码
-    r"^LUA_INIT$",           # Lua解释器会在运行主脚本前执行此变量中的代码或指定的文件
-    r"^RUBYOPT$",            # Ruby解释器预设命令行参数，如果被攻击者控制，就可能被用来注入恶意代码
-    r"^R_PROFILE_USER$",     # 该变量指向的文件‌不校验所有权或签名‌，若被恶意篡改，任意R代码会静默执行，可能导致命令注入
-]
 
 CMD_STRING_WHITELIST = ["kill $pid"]
 
@@ -293,3 +283,152 @@ def kill_and_verify(pid, target_argv, task_name=""):
     if not send_signal(pid, signal.SIGKILL, task_name):
         return False
     return wait_exit(pid, target_argv)
+
+
+def validate_alarm_id(mod_name, alarm_id_str):
+    """
+    Validate alarm_id configuration - must be a positive integer and in [MIN_ALARM_ID, MAX_ALARM_ID].
+    :param mod_name: module name for logging
+    :param alarm_id_str: alarm_id value from config
+    :return: valid alarm_id (int) or None if invalid
+    """
+    if alarm_id_str is None or alarm_id_str == "":
+        logging.error("mod %s: alarm_id must be an integer, got '%s'", mod_name, alarm_id_str)
+        return None
+
+    try:
+        alarm_id = int(alarm_id_str)
+        if alarm_id < MIN_ALARM_ID or alarm_id > MAX_ALARM_ID:
+            logging.error(
+                "mod %s: alarm_id must be in [%d, %d], got '%s'",
+                mod_name,
+                MIN_ALARM_ID,
+                MAX_ALARM_ID,
+                alarm_id_str
+            )
+            return None
+        return alarm_id
+    except ValueError:
+        logging.error("mod %s: alarm_id must be an integer, got '%s'", mod_name, alarm_id_str)
+        return None
+
+
+def validate_alarm_clear_time(mod_name, clear_time_str):
+    """
+    Validate alarm_clear_time configuration - must be a positive integer.
+    :param mod_name: module name for logging
+    :param clear_time_str: alarm_clear_time value from config
+    :return: valid alarm_clear_time (int) or DEFAULT_ALARM_CLEAR_TIME if invalid
+    """
+    if clear_time_str is None or clear_time_str == "":
+        logging.warning("mod %s: alarm_clear_time not set, use %d as default", mod_name, DEFAULT_ALARM_CLEAR_TIME)
+        return DEFAULT_ALARM_CLEAR_TIME
+
+    try:
+        clear_time = int(clear_time_str)
+        if clear_time <= 0:
+            logging.warning("mod %s: alarm_clear_time must be a positive integer, got '%s', use default value %d",
+                            mod_name, clear_time_str, DEFAULT_ALARM_CLEAR_TIME)
+            return DEFAULT_ALARM_CLEAR_TIME
+        if clear_time > MAX_ALARM_CLEAR_TIME:
+            logging.warning("mod %s: alarm_clear_time must not exceed %d, got '%s', use default max value %d",
+                            mod_name, MAX_ALARM_CLEAR_TIME, clear_time_str, MAX_ALARM_CLEAR_TIME)
+            return MAX_ALARM_CLEAR_TIME
+        return clear_time
+    except ValueError:
+        logging.error("mod %s: alarm_clear_time must be an integer, got '%s'", mod_name, clear_time_str)
+        return DEFAULT_ALARM_CLEAR_TIME
+
+
+def is_path_in_trusted_env_dir(path):
+    """Check whether resolved path is inside one of the trusted env dirs.
+
+    The input path is normalized and symlinks are resolved here so callers do
+    not need to pre-resolve it. This keeps the trusted-directory boundary
+    check robust against '..' segments or symlink-laden inputs.
+    """
+    real_path = os.path.realpath(path)
+    for trusted_dir in TRUSTED_ENV_FILE_DIRS:
+        trusted_real = os.path.realpath(trusted_dir)
+        try:
+            if os.path.commonpath([trusted_real, real_path]) == trusted_real:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def validate_env_file(mod_name, env_file_path):
+    """
+    Validate env_file configuration - must be a valid file path that exists,
+    is a regular file, is readable, and resides in a trusted directory.
+
+    Do not verify the ownership and write permissions of the env file. The
+    trusted directory itself already has permission controls, so no further
+    permission checks are performed.
+
+    :param mod_name: module name for logging
+    :param env_file_path: env_file value from config
+    :return: valid env_file path or "" if invalid
+    """
+    if env_file_path is None:
+        logging.error("mod %s: env_file is None", mod_name)
+        return ""
+
+    # Check if path contains valid characters (no injection attempts)
+    if not isinstance(env_file_path, str):
+        logging.error("mod %s: env_file must be a string path, got '%s'", mod_name, type(env_file_path))
+        return ""
+
+    if env_file_path == "":
+        logging.error("mod %s: env_file is empty", mod_name)
+        return ""
+
+    # Normalize path and check for path traversal
+    normalized_path = os.path.normpath(env_file_path)
+
+    # Check if file exists
+    if not os.path.exists(normalized_path):
+        logging.error("mod %s: env_file '%s' does not exist", mod_name, env_file_path)
+        return ""
+
+    # Check if it's a regular file
+    if not os.path.isfile(normalized_path):
+        logging.error("mod %s: env_file '%s' is not a regular file", mod_name, env_file_path)
+        return ""
+
+    # Check if file is readable
+    if not os.access(normalized_path, os.R_OK):
+        logging.error("mod %s: env_file '%s' is not readable", mod_name, env_file_path)
+        return ""
+
+    # Resolve symlinks for the trusted-directory check and the return value.
+    # is_path_in_trusted_env_dir normalizes its input independently.
+    real_path = os.path.realpath(normalized_path)
+    if not is_path_in_trusted_env_dir(real_path):
+        logging.error("mod %s: env_file '%s' is outside trusted directories", mod_name, env_file_path)
+        return ""
+
+    return real_path
+
+
+def validate_conflict(mod_name, conflict_value):
+    """
+    Validate conflict configuration - must be one of 'up', 'down', 'kill'.
+    :param mod_name: module name for logging
+    :param conflict_value: conflict value from config
+    :return: valid conflict value or 'up' (default) if invalid
+    """
+    # Lazy import to avoid circular import: global_values imports utils at top level
+    from .global_values import DEFAULT_CONFLICT
+
+    if conflict_value is None or conflict_value == "":
+        logging.error("mod %s: conflict must be one of 'up', 'down', 'kill', got '%s'", mod_name, conflict_value)
+        return DEFAULT_CONFLICT
+
+    conflict_value_strip = conflict_value.strip()
+    if conflict_value_strip not in CONFLICT_VALUES_SET:
+        logging.error("mod %s: conflict must be one of 'up', 'down', 'kill', got '%s'", mod_name, conflict_value_strip)
+        return DEFAULT_CONFLICT
+
+    return conflict_value_strip

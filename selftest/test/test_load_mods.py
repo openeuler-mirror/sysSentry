@@ -12,16 +12,22 @@
 import unittest
 import tempfile
 import os
+import sys
 import configparser
+from unittest import mock
 
+import syssentry.utils as utils
 from syssentry.load_mods import (
     parse_heartbeat_conf,
+)
+from syssentry.utils import (
     validate_alarm_id,
     validate_alarm_clear_time,
     validate_env_file,
     validate_conflict,
 )
 from syssentry.global_values import DEFAULT_ALARM_CLEAR_TIME, DEFAULT_CONFLICT
+from syssentry.constants import MAX_ALARM_CLEAR_TIME
 
 
 class TestValidateAlarmId(unittest.TestCase):
@@ -77,14 +83,25 @@ class TestValidateAlarmClearTime(unittest.TestCase):
         self.assertEqual(validate_alarm_clear_time("test_mod", None), DEFAULT_ALARM_CLEAR_TIME)
         self.assertEqual(validate_alarm_clear_time("test_mod", "  "), DEFAULT_ALARM_CLEAR_TIME)
 
-    def test_valid_zero(self):
-        """Test with zero value, should be accepted"""
-        self.assertEqual(validate_alarm_clear_time("test_mod", "0"), 0)
+    def test_invalid_zero(self):
+        """Test with zero value, should return default (must be positive)"""
+        self.assertEqual(validate_alarm_clear_time("test_mod", "0"), DEFAULT_ALARM_CLEAR_TIME)
 
     def test_invalid_negative(self):
         """Test with negative values, should return default"""
         self.assertEqual(validate_alarm_clear_time("test_mod", "-1"), DEFAULT_ALARM_CLEAR_TIME)
         self.assertEqual(validate_alarm_clear_time("test_mod", "-100"), DEFAULT_ALARM_CLEAR_TIME)
+
+    def test_overflow_capped_to_max(self):
+        """Test that values exceeding MAX_ALARM_CLEAR_TIME are capped to MAX_ALARM_CLEAR_TIME"""
+        # boundary: MAX_ALARM_CLEAR_TIME itself is valid and returned as-is
+        self.assertEqual(validate_alarm_clear_time("test_mod", str(MAX_ALARM_CLEAR_TIME)), MAX_ALARM_CLEAR_TIME)
+        # values just above the cap are clamped down to MAX_ALARM_CLEAR_TIME
+        self.assertEqual(validate_alarm_clear_time("test_mod", str(MAX_ALARM_CLEAR_TIME + 1)), MAX_ALARM_CLEAR_TIME)
+        # values far beyond the cap (incl. those exceeding sys.maxsize) are also clamped
+        self.assertEqual(validate_alarm_clear_time("test_mod", str(sys.maxsize)), MAX_ALARM_CLEAR_TIME)
+        self.assertEqual(validate_alarm_clear_time("test_mod", str(sys.maxsize + 1)), MAX_ALARM_CLEAR_TIME)
+        self.assertEqual(validate_alarm_clear_time("test_mod", str(sys.maxsize * 2)), MAX_ALARM_CLEAR_TIME)
 
     def test_edge_cases_spaces_accepted(self):
         """Test that spaces around the number are accepted"""
@@ -100,16 +117,108 @@ class TestValidateEnvFile(unittest.TestCase):
     """Test cases for env_file validation"""
 
     def test_valid_env_file(self):
-        """Test with a valid existing file"""
+        """Test with a valid env file in a trusted directory"""
         with tempfile.NamedTemporaryFile(mode='w', delete=False) as tmp_file:
             tmp_file.write("TEST_VAR=test_value\n")
             tmp_path = tmp_file.name
 
         try:
-            result = validate_env_file("test_mod", tmp_path)
-            self.assertEqual(result, os.path.normpath(tmp_path))
+            with mock.patch.object(utils, "TRUSTED_ENV_FILE_DIRS",
+                                   (os.path.dirname(tmp_path),)):
+                result = validate_env_file("test_mod", tmp_path)
+            self.assertEqual(result, os.path.realpath(tmp_path))
         finally:
             os.unlink(tmp_path)
+
+    def test_untrusted_directory_rejected(self):
+        """Test that an env file outside trusted directories is rejected"""
+        with tempfile.NamedTemporaryFile(mode='w', delete=False) as tmp_file:
+            tmp_file.write("TEST_VAR=test_value\n")
+            tmp_path = tmp_file.name
+
+        try:
+            with mock.patch.object(utils, "TRUSTED_ENV_FILE_DIRS",
+                                   ("/etc/sysconfig", "/etc/sysSentry")):
+                result = validate_env_file("test_mod", tmp_path)
+            self.assertEqual(result, "")
+        finally:
+            os.unlink(tmp_path)
+
+    def test_path_traversal_escape_rejected(self):
+        """A path with '..' that resolves outside a trusted dir is rejected.
+
+        Lexically the input starts under the trusted dir, but after resolving
+        '..' it lands in /tmp which is outside. Guards against naive prefix
+        matching and validates the realpath-based boundary check.
+        """
+        with tempfile.NamedTemporaryFile(mode='w', delete=False) as tmp_file:
+            tmp_file.write("TEST_VAR=test_value\n")
+            tmp_path = tmp_file.name
+
+        try:
+            tmp_real = os.path.realpath(tmp_path)
+            traversal = os.path.join("/etc/sysconfig", "..", "..", tmp_real.lstrip("/"))
+            with mock.patch.object(utils, "TRUSTED_ENV_FILE_DIRS",
+                                   ("/etc/sysconfig",)):
+                result = validate_env_file("test_mod", traversal)
+            self.assertEqual(result, "")
+        finally:
+            os.unlink(tmp_path)
+
+    def test_sibling_prefix_directory_rejected(self):
+        """A directory sharing a textual prefix with a trusted dir is rejected.
+
+        /etc/sysconfig_evil starts with the string "/etc/sysconfig" but is not
+        inside it. Validates that containment uses commonpath(), not a naive
+        string startswith().
+        """
+        with tempfile.TemporaryDirectory(prefix="sysconfig_evil_") as evil_dir:
+            evil_file = os.path.join(evil_dir, "file.env")
+            with open(evil_file, "w") as f:
+                f.write("TEST_VAR=test_value\n")
+            with mock.patch.object(utils, "TRUSTED_ENV_FILE_DIRS",
+                                   ("/etc/sysconfig",)):
+                result = validate_env_file("test_mod", evil_file)
+            self.assertEqual(result, "")
+
+    def test_symlink_escape_rejected(self):
+        """A symlink inside a trusted dir pointing outside is rejected.
+
+        realpath() resolves the symlink to its target outside the trusted dir,
+        so the boundary check must reject it. This is the classic
+        trust-boundary bypass via symlinks.
+        """
+        with tempfile.NamedTemporaryFile(mode='w', delete=False) as target_file:
+            target_file.write("TEST_VAR=test_value\n")
+            target_path = target_file.name
+
+        with tempfile.TemporaryDirectory() as trusted_dir:
+            link_path = os.path.join(trusted_dir, "link.env")
+            os.symlink(target_path, link_path)
+            try:
+                with mock.patch.object(utils, "TRUSTED_ENV_FILE_DIRS",
+                                       (trusted_dir,)):
+                    result = validate_env_file("test_mod", link_path)
+                self.assertEqual(result, "")
+            finally:
+                os.unlink(target_path)
+
+    def test_subdirectory_of_trusted_accepted(self):
+        """A file in a subdirectory of a trusted dir is accepted.
+
+        Locks in the 'inside, including nested subdirs' containment semantics
+        as a positive boundary case.
+        """
+        with tempfile.TemporaryDirectory() as trusted_dir:
+            nested_dir = os.path.join(trusted_dir, "nested", "deeper")
+            os.makedirs(nested_dir)
+            nested_file = os.path.join(nested_dir, "file.env")
+            with open(nested_file, "w") as f:
+                f.write("TEST_VAR=test_value\n")
+            with mock.patch.object(utils, "TRUSTED_ENV_FILE_DIRS",
+                                   (trusted_dir,)):
+                result = validate_env_file("test_mod", nested_file)
+            self.assertEqual(result, os.path.realpath(nested_file))
 
     def test_nonexistent_file(self):
         """Test with a non-existent file path"""

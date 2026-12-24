@@ -18,6 +18,8 @@ import logging
 import time
 import os
 import shlex
+import re
+import stat
 
 from .result import ResultLevel, RESULT_LEVEL_ERR_MSG_DICT
 from .utils import (
@@ -28,6 +30,8 @@ from .utils import (
     cmdline_matches,
     kill_and_verify,
 )
+
+from .utils import DEFAULT_ALARM_CLEAR_TIME
 from .mod_status import set_runtime_status
 from .mod_status import RUNNING_STATUS, EXITED_STATUS, NONZERO_EXITED_STATUS, FAILED_STATUS
 
@@ -35,11 +39,12 @@ CTL_SOCKET_PATH = "/var/run/sysSentry/control.sock"
 SYSSENTRY_CONF_PATH = "/etc/sysSentry"
 INSPECT_CONF_PATH = "/etc/sysSentry/inspect.conf"
 TASK_LOG_DIR = "/var/log/sysSentry"
-DEFAULT_ALARM_CLEAR_TIME = 15
 DEFAULT_CONFLICT = "up"
 
 
 TYPES_SET = ('oneshot', 'period')
+# 环境变量名只允许字母、数字和下划线，且不能以数字开头，避免非法或歧义变量名进入子进程环境
+ENV_KEY_PATTERN = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 
 # cron process obj
 CRON_PROCESS_OBJ = None
@@ -308,14 +313,33 @@ class InspectTask:
     def load_env_file(self):
         # read config
         self.environ_conf = dict(os.environ)
-        with open(self.env_file, 'r') as file:
+        try:
+            fd = os.open(self.env_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except OSError as e:
+            logging.error("task %s open env_file %s failed: %s, use default environ",
+                          self.name, self.env_file, str(e))
+            return
+        try:
+            st_mode = os.fstat(fd).st_mode
+        except OSError as e:
+            logging.error("task %s stat env_file %s failed: %s, use default environ",
+                          self.name, self.env_file, str(e))
+            os.close(fd)
+            return
+        if not stat.S_ISREG(st_mode):
+            logging.error("task %s env_file %s is not a regular file, use default environ",
+                          self.name, self.env_file)
+            os.close(fd)
+            return
+        with os.fdopen(fd, 'r') as file:
             for line in file:
                 line = line.strip()
                 if not line or line.startswith("#") or "=" not in line:
                     continue
                 key, value = line.split("=", 1)
+                key = key.strip()
                 value = value.strip('"')
-                if not key or not value:
+                if not key or not value or not ENV_KEY_PATTERN.match(key):
                     logging.warning("env_file = %s format is error, use default environ", self.env_file)
                     continue
                 if is_dangerous_env_key(key):
