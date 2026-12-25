@@ -37,10 +37,14 @@ CLT_LISTEN_QUEUE_LEN = 5
 SERVER_EPOLL_TIMEOUT = 0.3
 
 # data length param
-CLT_MSG_HEAD_LEN = 9    #3+2+4
+# The length field must be able to describe current collector responses.
+# GET_IO_DATA for the maximum disk/stage/iotype combination is ~20 KiB, so a
+# 4-digit field silently truncates the length and corrupts the frame; use 6 digits
+# (up to 999,999 bytes) and keep both ends of the protocol in sync.
+CLT_MSG_HEAD_LEN = 11   #3+2+6
 CLT_MSG_PRO_LEN = 2
 CLT_MSG_MAGIC_LEN = 3
-CLT_MSG_LEN_LEN = 4
+CLT_MSG_LEN_LEN = 6
 
 # data flag param
 CLT_MAGIC = "CLT"

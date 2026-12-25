@@ -23,10 +23,14 @@ from syssentry.utils import MAX_MSG_LEN, recv_all
 COLLECT_SOCKET_PATH = "/var/run/sysSentry/collector.sock"
 
 # data length param
-CLT_MSG_HEAD_LEN = 9    #3+2+4
+# Keep in sync with services/sentryCollector/collect_server.py: a 4-digit length
+# field cannot describe responses larger than 9999 bytes (GET_IO_DATA for several
+# disks/stages exceeds that), which truncated the frame and made the client fail
+# to parse otherwise valid data. 6 digits allow up to 999,999 bytes.
+CLT_MSG_HEAD_LEN = 11   #3+2+6
 CLT_MSG_PRO_LEN = 2
 CLT_MSG_MAGIC_LEN = 3
-CLT_MSG_LEN_LEN = 4
+CLT_MSG_LEN_LEN = 6
 
 CLT_MAGIC = "CLT"
 RES_MAGIC = "RES"
