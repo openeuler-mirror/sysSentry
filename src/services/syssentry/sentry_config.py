@@ -74,6 +74,9 @@ class SentryConfig:
             except ValueError:
                 logging.error("inspect delay value not valid")
                 return False
+            if insp_delay <= 0:
+                logging.error("inspect delay value not valid")
+                return False
             logging.debug("inspect delay is %d", insp_delay)
             SentryConfig.inspect_delay = insp_delay
             return True
