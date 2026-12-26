@@ -607,6 +607,17 @@ free_json:
 }
 
 
+static void close_register_fd(struct alarm_register *register_info)
+{
+    if (register_info == NULL || register_info->register_fd < 0) {
+        return;
+    }
+
+    int fd = register_info->register_fd;
+    register_info->register_fd = -1;
+    (void)close(fd);
+}
+
 static int send_event_registration(int fd, struct alarm_subscription_info id_filter)
 {
     json_object *root = json_object_new_object();
@@ -685,7 +696,7 @@ int xalarm_register_event(struct alarm_register **register_info, struct alarm_su
     ret = send_event_registration((*register_info)->register_fd, id_filter);
     if (ret < 0) {
         fprintf(stderr, "%s: failed to send registration message\n", __func__);
-        close((*register_info)->register_fd);
+        close_register_fd(*register_info);
         free(*register_info);
         *register_info = NULL;
         return -ECOMM;
@@ -700,10 +711,7 @@ void xalarm_unregister_event(struct alarm_register **register_info)
         return;
     }
     // close client fd socket connection resource
-    if ((*register_info)->register_fd != -1) {
-        (void)close((*register_info)->register_fd);
-        (*register_info)->register_fd = -1;
-    }
+    close_register_fd(*register_info);
 
     free(*register_info);
     *register_info = NULL;
@@ -732,10 +740,13 @@ int xalarm_get_event(struct alarm_msg* msg, struct alarm_register *register_info
              * ENOMEM means out of memory
              * EFAULT means invalid buffer address
              */
+            /* Save recv errno before close: close() may overwrite errno,
+             * which would corrupt the error code returned to the caller. */
+            int saved_errno = errno;
             printf("xalarm_get_event: client fd %d recv failed, errno=%d (%s)\n",
                    register_info->register_fd, errno, strerror(errno));
-            close(register_info->register_fd);
-            return -errno;
+            close_register_fd(register_info);
+            return -saved_errno;
         }
         // recvlen == 0 means the connection has been properly closed, 
         // and the remote end has no more data to send.
@@ -743,7 +754,7 @@ int xalarm_get_event(struct alarm_msg* msg, struct alarm_register *register_info
             printf("xalarm_get_event: client fd %d connection closed by xalarmd "
                    "(maybe connections reach max num or service stopped)\n",
                    register_info->register_fd);
-            close(register_info->register_fd);
+            close_register_fd(register_info);
             return -ENOTCONN;
         }
         // RecvAll guarantees we receive exactly sizeof(struct alarm_info) bytes on success
@@ -757,7 +768,7 @@ int xalarm_get_event(struct alarm_msg* msg, struct alarm_register *register_info
             printf("xalarm_get_event: client fd %d received sysSentry-down notification "
                    "(alarmId=%u)\n",
                    register_info->register_fd, (unsigned int)info.usAlarmId);
-            close(register_info->register_fd);
+            close_register_fd(register_info);
             return -EBADF;
         }
         // filter alarm id, alarm id reciecved which is not registered by this program
