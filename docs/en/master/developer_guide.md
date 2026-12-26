@@ -49,7 +49,7 @@ sysSentry provides external interfaces for both Python and C languages.
 #### Restrictions on Alarm Reporting
 
 1. Alarm reporting only supports 128 alarm IDs ranging from 1001 to 1128. ID 1001 is reserved for memory inspection, and ID 1002 is reserved for slow I/O detection.
-2. A maximum of 8191 characters are allowed for alarm reporting.
+2. A maximum of 8191 bytes are allowed for alarm reporting. The length is the number of bytes after UTF-8 encoding, so a Chinese character counts as 3 bytes. An over-length alarm is rejected instead of being truncated.
 
 #### Reporting Plugin Alarms Using Python
 
@@ -65,7 +65,7 @@ Install the pysentry_notify software package.
 | ------ | ------------------------------------------------------------ |
 | Description  | The inspection plugin can use this interface to report alarm information to the xalarmd service.             |
 | Parameter  | `alarm_id`: alarm ID, which is an integer.<br>`alarm_level`: alarm severity. The value can be `MINOR_ALM` (minor alarm), `MAJOR_ALM` (major alarm), or `CRITICAL_ALM` (critical alarm).<br>`alarm_type`: alarm type. The value can be `ALARM_TYPE_OCCUR` (alarm generation) or `ALARM_TYPE_RECOVER` (fault recovery).<br>`punc_params`: alarm description, which is a character string.|
-| Restrictions  | 1. The alarm ID ranges from 1001 to 1128. Currently, IDs 1001 (memory inspection) and 1002 (slow I/O detection) have been occupied. It is not advised to use them.<br>2. The alarm description can contain a maximum of 8191 characters. The communication is in JSON format during slow I/O inspection. For details about the fields in the JSON format, see "Description of the JSON format for reporting slow I/Os" below.|
+| Restrictions  | 1. The alarm ID ranges from 1001 to 1128. Currently, IDs 1001 (memory inspection) and 1002 (slow I/O detection) have been occupied. It is not advised to use them.<br>2. The alarm description can contain a maximum of 8191 bytes (length after UTF-8 encoding). The communication is in JSON format during slow I/O inspection. For details about the fields in the JSON format, see "Description of the JSON format for reporting slow I/Os" below.|
 | Return value| If an alarm is reported successfully, the return value is `True`. Otherwise, the return value is `False`.         |
 
 Description of the JSON format for reporting slow I/Os:
@@ -132,9 +132,9 @@ The libxalarm-devel package (build dependency, not runtime dependency) also need
 | Interface  | int xalarm_Report(unsigned short usAlarmId, unsigned char ucAlarmLevel, unsigned char ucAlarmType, char *pucParas); |
 | ------ | ------------------------------------------------------------ |
 | Description  | sysSentry alarm reporting interface, which is used to report alarms to be forwarded to the xalarmd service.    |
-| Parameter  | `usAlarmId`: alarm ID<br>`usAlarmLevel`: alarm severity. The value can be `MINOR_ALM` (minor alarm), `MAJOR_ALM` (major alarm), or `CRITICAL_ALM` (critical alarm).<br>`ucAlarmType`: alarm type. The value can be `ALARM_TYPE_OCCUR` (alarm generation) or `ALARM_TYPE_RECOVER` (fault recovery).<br>`pucParas`: alarm description. The maximum length is 8191 characters.|
-| Restrictions  | 1. The alarm ID ranges from 1001 to 1128. Currently, IDs 1001 (memory inspection) and 1002 (slow I/O detection) have been occupied. It is not advised to use them.<br>2. The alarm description can contain a maximum of 8191 characters.|
-| Return value| If the alarm is reported successfully, `0` is returned; otherwise, a value less than `0` is returned.<br>1. `-EINVAL`: invalid argument (`usAlarmId`, `ucAlarmLevel`, or `ucAlarmType` out of range, or `pucParas` is NULL or exceeds the 8191-character limit). This is a permanent failure; retrying will not help.<br>2. `-ENOTCONN`: failed to build the report socket address. Send the message again.<br>3. `-ECOMM`: failed to send the socket message, or the datagram was incomplete. Send the message again.<br>4. `-ENODEV`: failed to create the socket. Send the message again.|
+| Parameter  | `usAlarmId`: alarm ID<br>`usAlarmLevel`: alarm severity. The value can be `MINOR_ALM` (minor alarm), `MAJOR_ALM` (major alarm), or `CRITICAL_ALM` (critical alarm).<br>`ucAlarmType`: alarm type. The value can be `ALARM_TYPE_OCCUR` (alarm generation) or `ALARM_TYPE_RECOVER` (fault recovery).<br>`pucParas`: alarm description. The maximum length is 8191 bytes (length after UTF-8 encoding).|
+| Restrictions  | 1. The alarm ID ranges from 1001 to 1128. Currently, IDs 1001 (memory inspection) and 1002 (slow I/O detection) have been occupied. It is not advised to use them.<br>2. The alarm description can contain a maximum of 8191 bytes (length after UTF-8 encoding).|
+| Return value| If the alarm is reported successfully, `0` is returned; otherwise, a value less than `0` is returned.<br>1. `-EINVAL`: invalid argument (`usAlarmId`, `ucAlarmLevel`, or `ucAlarmType` out of range, or `pucParas` is NULL or exceeds the 8191-byte limit). This is a permanent failure; retrying will not help.<br>2. `-ENOTCONN`: failed to build the report socket address. Send the message again.<br>3. `-ECOMM`: failed to send the socket message, or the datagram was incomplete. Send the message again.<br>4. `-ENODEV`: failed to create the socket. Send the message again.|
 
 Example:
 

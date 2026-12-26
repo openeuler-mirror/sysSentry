@@ -25,7 +25,7 @@ import dbus
 from gi.repository import GLib
 from dbus.mainloop.glib import DBusGMainLoop
 
-from .xalarm_api import alarm_bin2stu, alarm_stu2str
+from .xalarm_api import alarm_bin2stu, alarm_stu2str, alarm_msg_terminated
 from .xalarm_transfer import (
     check_filter,
     transmit_alarm,
@@ -317,6 +317,10 @@ def server_loop(alarm_config):
                                     len(data))
                     continue
                 alarm_info = alarm_bin2stu(data)
+                if not alarm_msg_terminated(data):
+                    logging.warning("server receive report msg without null-terminated alarm msg, alarm_id: %d, drop it",
+                                    alarm_info.alarm_id)
+                    continue
                 alarm_str = alarm_stu2str(alarm_info)
                 logging.info("server receive report msg, %s", alarm_str)
                 if not check_filter(alarm_info, alarm_config):

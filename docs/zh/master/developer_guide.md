@@ -112,7 +112,7 @@ sysSentry提供python与c两种语言的对外接口。
 
     上面告警ID已被插件占用，用户新增插件不可复用，并且1011,1012和1014也不可使用（预留）。
 
-2. 告警上报最大支持8191个字符。
+2. 告警上报最大支持8191字节。长度按UTF-8编码后的字节数计算，中文等多字节字符按实际占用的字节数计入（一个汉字占3个字节），超长的告警会被拒绝，不会被截断。
 
 #### python实现插件告警上报
 
@@ -128,7 +128,7 @@ sysSentry提供python与c两种语言的对外接口。
 | ------ | ------------------------------------------------------------ |
 | 描述   | 巡检插件可以通过该接口上报告警信息到xalarmd服务              |
 | 参数   | alarm_id -- 告警id，整数类型<br>alarm_level -- 告警级别，枚举类型，取值为：MINOR_ALM（一般告警）、MAJOR_ALM（严重告警）和CRITICAL_ALM（致命告警）<br/>alarm_type -- 告警类别，枚举类型，取值为：ALARM_TYPE_OCCUR（告警产生）和ALARM_TYPE_RECOVER（故障恢复）<br/>punc_params -- 告警描述信息，字符串类型 |
-| 限制   | 1. 告警id限制取值范围为1001-1128。目前1001（内存巡检）、1002（慢IO检测）已被占用，不建议使用<br/>2. 告警描述信息，最大长度为8191，在慢IO巡检中以json格式通信，具体json中各字段可以参考下面：慢IO上报json格式说明。 |
+| 限制   | 1. 告警id限制取值范围为1001-1128。目前1001（内存巡检）、1002（慢IO检测）已被占用，不建议使用<br/>2. 告警描述信息，最大长度为8191字节（UTF-8编码后的长度），在慢IO巡检中以json格式通信，具体json中各字段可以参考下面：慢IO上报json格式说明。 |
 | 返回值 | 若上报告警成功，则返回值为True，否则返回值为False。          |
 
 慢IO上报json格式说明：
@@ -199,9 +199,9 @@ if __name__ == "__main__":
 | 接口   | int xalarm_Report(unsigned short usAlarmId, unsigned char ucAlarmLevel, unsigned char ucAlarmType, char *pucParas); |
 | ------ | ------------------------------------------------------------ |
 | 描述   | sysSentry告警上报接口，用于向xalarmd上报需要转发的告警     |
-| 参数   | usAlarmId -- 告警id<br/>usAlarmLevel -- 告警级别，枚举类型，取值为：MINOR_ALM（一般告警）、MAJOR_ALM（严重告警）或CRITICAL_ALM（致命告警）<br/>ucAlarmType -- 告警类别，取值范围为ALARM_TYPE_OCCUR（告警产生）或ALARM_TYPE_RECOVER（故障恢复）<br/>pucParas -- 告警描述信息，长度上限为8191个字符 |
-| 限制   | 1. 告警id限制取值范围为1001-1128。目前1001（内存巡检）、1002（慢IO检测）已被占用，不建议使用<br/>2. 告警描述信息最大长度为8191 |
-| 返回值 | 若上报告警成功，则返回值为0，否则返回值小于0。<br/>1.返回值为-EINVAL，表示传入参数非法（告警id、告警级别或告警类别超出取值范围，或pucParas为NULL及超过8191的长度限制），此类错误必然失败，无需重试。<br/>2.返回值为-ENOTCONN，构造上报socket地址失败，建议重新发送消息。<br/>3.返回值为-ECOMM，发送socket消息失败或发送不完整，建议重新发送消息。<br/>4.返回值为-ENODEV，socket创建失败，建议重新发送消息。 |
+| 参数   | usAlarmId -- 告警id<br/>usAlarmLevel -- 告警级别，枚举类型，取值为：MINOR_ALM（一般告警）、MAJOR_ALM（严重告警）或CRITICAL_ALM（致命告警）<br/>ucAlarmType -- 告警类别，取值范围为ALARM_TYPE_OCCUR（告警产生）或ALARM_TYPE_RECOVER（故障恢复）<br/>pucParas -- 告警描述信息，长度上限为8191字节（UTF-8编码后的长度） |
+| 限制   | 1. 告警id限制取值范围为1001-1128。目前1001（内存巡检）、1002（慢IO检测）已被占用，不建议使用<br/>2. 告警描述信息最大长度为8191字节（UTF-8编码后的长度） |
+| 返回值 | 若上报告警成功，则返回值为0，否则返回值小于0。<br/>1.返回值为-EINVAL，表示传入参数非法（告警id、告警级别或告警类别超出取值范围，或pucParas为NULL及超过8191字节的长度限制），此类错误必然失败，无需重试。<br/>2.返回值为-ENOTCONN，构造上报socket地址失败，建议重新发送消息。<br/>3.返回值为-ECOMM，发送socket消息失败或发送不完整，建议重新发送消息。<br/>4.返回值为-ENODEV，socket创建失败，建议重新发送消息。 |
 
 ###### 使用示例
 
@@ -266,9 +266,9 @@ int main(int argc, char **argv)
 | 接口   | int xalarm_report_event(unsigned short usAlarmId, char *pucParas, size_t len); |
 | ------ | ------------------------------------------------------------ |
 | 描述   | 用户可以通过该接口上报告警信息到xalarmd服务                         |
-| 参数   | usAlarmId：告警id,整数类型。<br>  pucParas：告警描述信息，字符串信息 <br>  len: 字符串pucParas的长度，不包含'\0' |
-| 约束 | 告警id取值范围为1001-1128<br>  告警描述信息最大长度为8191|
-| 返回值 | 若上报告警成功，则返回值为0，否则返回值小于0.<br>  1.返回值为-EINVAL，则传入参数告警id超过取值范围或者pucParas为NULL以及超过8191的长度限制。<br>  2.返回值为-ENOTCONN，socket连接失败，建议重新发送消息。<br>  3.返回值为-ECOMM，发送socket消息失败，建议重新发送消息。<br>  4.返回值为-ENODEV，则为socket创建失败。|
+| 参数   | usAlarmId：告警id,整数类型。<br>  pucParas：告警描述信息，字符串信息 <br>  len: 字符串pucParas的长度（字节数，即UTF-8编码后的长度），不包含'\0' |
+| 约束 | 告警id取值范围为1001-1128<br>  告警描述信息最大长度为8191字节（UTF-8编码后的长度）|
+| 返回值 | 若上报告警成功，则返回值为0，否则返回值小于0.<br>  1.返回值为-EINVAL，则传入参数告警id超过取值范围或者pucParas为NULL以及超过8191字节的长度限制。<br>  2.返回值为-ENOTCONN，socket连接失败，建议重新发送消息。<br>  3.返回值为-ECOMM，发送socket消息失败，建议重新发送消息。<br>  4.返回值为-ENODEV，则为socket创建失败。|
 
 | 接口   | int xalarm_get_event(struct alarm_msg \*msg, struct alarm_register \*register_info); |
 | ------ | ------------------------------------------------------------ |
