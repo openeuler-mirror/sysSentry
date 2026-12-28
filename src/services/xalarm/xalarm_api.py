@@ -56,7 +56,7 @@ class Xalarm:
         self._alarm_type = alarm_type
         self._alarm_level = alarm_level
         self.timestamp = TimevalStu(tv_sec, tv_usec)
-        self._msg1 = msg1
+        self.msg1 = msg1
 
     @property
     def alarm_id(self):
@@ -110,8 +110,14 @@ class Xalarm:
     def msg1(self, msg):
         """msg1 setter
         """
-        if len(msg) > MAX_MSG_LEN:
-            raise ValueError(f"msg1 length must below {MAX_MSG_LEN}")
+        if isinstance(msg, str):
+            msg_len = len(msg.encode('utf-8'))
+            max_len = MAX_MSG_LEN - 1
+        else:
+            msg_len = len(msg)
+            max_len = MAX_MSG_LEN
+        if msg_len > max_len:
+            raise ValueError(f"msg1 length must not exceed {max_len} bytes")
         self._msg1 = msg
 
 
@@ -132,10 +138,9 @@ def alarm_bin2stu(bin_data):
 
 
 def alarm_stu2bin(alarm_info: Xalarm):
-    alarm_msg = alarm_info.msg1
-    padding_length = MAX_MSG_LEN - len(alarm_msg)
-    if padding_length > 0:
-        alarm_msg = alarm_msg + ('\x00' * padding_length)
+    alarm_msg = alarm_info.msg1.encode('utf-8')
+    if len(alarm_msg) >= MAX_MSG_LEN:
+        raise ValueError(f"msg1 utf-8 length must be less than {MAX_MSG_LEN} bytes")
     return struct.pack(
         f'@HBBll{MAX_MSG_LEN}s',
         alarm_info.alarm_id,
@@ -143,7 +148,13 @@ def alarm_stu2bin(alarm_info: Xalarm):
         alarm_info.alarm_type,
         alarm_info.timestamp.tv_sec,
         alarm_info.timestamp.tv_usec,
-        alarm_msg.encode('utf-8'))
+        alarm_msg)
+
+
+def alarm_msg_terminated(bin_data) -> bool:
+    """check whether the alarm message in a binary frame is null terminated
+    """
+    return b'\x00' in bin_data[-MAX_MSG_LEN:]
 
 
 def alarm_stu2str(alarm_info: Xalarm):

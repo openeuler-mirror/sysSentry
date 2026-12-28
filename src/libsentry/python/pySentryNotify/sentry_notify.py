@@ -38,8 +38,14 @@ def check_params(alarm_id, alarm_level, alarm_type, puc_paras) -> bool:
         logging.error("check_params: alarm info invalid")
         return False
     
-    if len(puc_paras) >= MAX_PUC_PARAS_LEN:
-        logging.error(f"check_params: alarm msg should be less than {MAX_PUC_PARAS_LEN}")
+    try:
+        msg_len = len(puc_paras.encode('utf-8'))
+    except (AttributeError, UnicodeError):
+        logging.error("check_params: alarm msg must be a valid utf-8 string")
+        return False
+
+    if msg_len >= MAX_PUC_PARAS_LEN:
+        logging.error(f"check_params: alarm msg should be less than {MAX_PUC_PARAS_LEN} bytes")
         return False
 
     return True
@@ -59,7 +65,7 @@ def xalarm_report(alarm_id, alarm_level, alarm_type, puc_paras) -> bool:
                         current_time_seconds, current_microseconds, puc_paras)
 
         sock.sendto(alarm_stu2bin(alarm_info), PATH_REPORT_ALARM)
-    except (FileNotFoundError, StructParseError, socket.error, OSError, UnicodeError) as e:
+    except (FileNotFoundError, StructParseError, ValueError, socket.error, OSError, UnicodeError) as e:
         logging.error(f"error occurs when sending msg.")
         return False
     finally:

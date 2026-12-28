@@ -720,7 +720,6 @@ void xalarm_unregister_event(struct alarm_register **register_info)
 int xalarm_get_event(struct alarm_msg* msg, struct alarm_register *register_info)
 {
     struct alarm_info info;
-    int ret = 0;
     
     if (msg == NULL || register_info == NULL) {
         printf("%s: invalid params\n", __func__);
@@ -777,19 +776,20 @@ int xalarm_get_event(struct alarm_msg* msg, struct alarm_register *register_info
                 register_info->alarm_enable_bitmap[info.usAlarmId - MIN_ALARM_ID] != ALARM_ENABLED) {
             continue;
         }
-        ret = snprintf(msg->pucParas, sizeof(msg->pucParas), "%s", info.pucParas);
-        if (ret < 0 || ret >= sizeof(msg->pucParas)) {
-            printf("Warning: snprintf failed, ret is %d\n", ret);
+        size_t msg_len = strnlen(info.pucParas, sizeof(info.pucParas));
+        if (msg_len == sizeof(info.pucParas)) {
+            printf("Warning: alarm msg is not null terminated, alarmId=%u\n", (unsigned int)info.usAlarmId);
             continue;
         }
+        memcpy(msg->pucParas, info.pucParas, msg_len + 1);
         msg->usAlarmId = info.usAlarmId;
         msg->AlarmTime = info.AlarmTime;
         /* Log which client received which alarm. Useful for diagnosing cases
          * where a subscriber reports it never received an event (e.g. OOM):
          * if this line never appears for a given AlarmId the message did not
          * reach the client; if it appears, receipt is confirmed. */
-        printf("xalarm_get_event: client fd %d received alarm, alarmId=%u, msg_len=%d\n",
-               register_info->register_fd, (unsigned int)msg->usAlarmId, ret);
+        printf("xalarm_get_event: client fd %d received alarm, alarmId=%u, msg_len=%zu\n",
+               register_info->register_fd, (unsigned int)msg->usAlarmId, msg_len);
         // no need to close fd because get_event() can be reused after recv one msg
         return 0;
     }
