@@ -2,25 +2,66 @@
 
 As an inspection task management framework, sysSentry can manage both provided plugins and user-developed plugins. To develop a new plugin and manage it through the sysSentry framework, the following are needed:
 
-1. Compiling the plugin management configuration file
+1. Writing the plugin management configuration file
 2. Completing plugin function development
 
 This document describes how to use the external interfaces provided by sysSentry to develop new plugins.
 
 ## Plugin Management Configuration File
 
-New plugins developed by users can be managed using sysSentry. To do so, a corresponding configuration file must be added for the new plugin. This file should be placed in the `/etc/sysSentry/tasks/` directory and named `[Plugin_name].mod`. Assuming that the plugin name is `test`, refer to the following configuration example:
+New plugins developed by users can be managed using sysSentry. To do so, a corresponding configuration file must be added for the new plugin. This file should be placed in the `/etc/sysSentry/tasks/` directory and named `[Plugin_name].mod`. The plugin name can only contain letters, digits, and underscores. All configuration items must be written under the `[common]` section. Assuming that the plugin name is `test`, the following describes the configuration examples for the oneshot and period task types.
+
+Configuration example for the oneshot type task:
 
 ```shell
 [root@openEuler ~]# cat /etc/sysSentry/tasks/test.mod
 [common]
-enabled=yes                         # Specifies whether to load the plugin. This parameter is mandatory.
-task_start=/usr/bin/test            # Plugin startup command. This parameter is mandatory.
-task_stop=pkill -f /usr/bin/test    # Plugin stop command. This parameter is mandatory.
-type=oneshot                        # Plugin task type. This parameter is mandatory.
-alarm_id=1100                       # Alarm ID. This parameter is optional.
-alarm_clear_time=5                  # Alarm clearance time. This parameter is optional.
+enabled=yes                         # Mandatory. Specifies whether to load the plugin.
+task_start=/usr/bin/test            # Mandatory. Plugin startup command.
+task_stop=pkill -f /usr/bin/test    # Mandatory. Plugin stop command.
+type=oneshot                        # Mandatory. Plugin task type.
+onstart=yes                         # Optional. The plugin starts automatically when the sysSentry service starts.
 ```
+
+Configuration example for the period type task:
+
+```shell
+[root@openEuler ~]# cat /etc/sysSentry/tasks/test.mod
+[common]
+enabled=yes                         # Mandatory. Specifies whether to load the plugin.
+task_start=/usr/bin/test            # Mandatory. Plugin startup command.
+task_stop=kill $pid                 # Mandatory. Plugin stop command.
+type=period                         # Mandatory. Plugin task type.
+interval=10                         # Optional. Periodic execution interval (valid only for the period type).
+heartbeat_interval=120              # Optional. Heartbeat detection interval.
+onstart=yes                         # Optional. The plugin starts automatically when the sysSentry service starts.
+```
+
+### Configuration Item Description
+
+The details of each configuration item are as follows:
+
+| Configuration Item | Mandatory | Value Range | Default Value (when the configuration is invalid) | Description |
+| --- | --- | --- | --- | --- |
+| enabled | Mandatory | "yes" or "no" | None (the configuration file fails to load if it is missing or invalid) | Controls whether to load the plugin. When set to "yes", the plugin is loaded and enabled; when set to "no", the plugin is loaded but disabled. If this configuration item is missing or its value is invalid, the entire configuration file fails to load. |
+| type | Mandatory | "oneshot" or "period" | None (the configuration file fails to load if it is missing or invalid) | Plugin task type. "oneshot" indicates a one-time task that exits after being executed once; "period" indicates a periodic task that is repeatedly executed at a fixed interval. If this configuration item is missing or its value is invalid, the entire configuration file fails to load. |
+| task_start | Mandatory | String (executable command path) | None (the configuration file fails to load if it is missing) | Plugin start command, which must be an executable file path or command. `sysSentry` executes the command through `subprocess.Popen`. |
+| task_stop | Mandatory | String (stop command) | None (the configuration file fails to load if it is missing) | Plugin stop command. `$pid` is supported as a placeholder and is replaced with the actual PID of the plugin process at runtime. |
+| task_pre | Optional | String (command) | None (no pre-command is executed) | Command executed before the plugin starts. Multiple commands are separated by semicolons (;) and executed in sequence. If any command fails (produces stderr output), the plugin does not start. |
+| task_post | Optional | String (command) | None (no post-command is executed) | Command executed after the plugin stops. Multiple commands are separated by semicolons (;) and executed in sequence. If a command fails, only a warning log is recorded and the plugin stop process is not affected. |
+| interval | Optional (only valid for the period type) | Positive integer (seconds) | 3 (uses the global configuration value in `inspect.conf`) | Periodic execution interval, in seconds. Valid only for period-type tasks. If it is missing, the global Interval configuration in `/etc/sysSentry/inspect.conf` (default: 3 seconds) is used. If it is configured as a non-integer or a value less than or equal to 0, the global default value is also used. <br>Note: The interval is not strictly enforced and may be longer than expected. |
+| heartbeat_interval | Optional | Positive integer (seconds), minimum valid value is 60 | -1 (heartbeat detection disabled) | Heartbeat detection interval, in seconds. After configuration, the plugin must send heartbeat messages through the heartbeat socket. If no heartbeat is received beyond this interval, the plugin is marked as failed and terminated by sending a SIGTERM signal. If it is configured as a non-integer or a value less than or equal to 0, heartbeat detection is disabled (value -1). If the configured value is greater than 0 but less than 60, it is forcibly adjusted to 60. <br>Note: The heartbeat_interval is not strictly enforced and may be longer than expected. |
+| onstart | Optional | "yes" or "no" | oneshot type: no (does not start with the service); period type: yes (starts with the service) | Controls whether the plugin starts automatically when the `sysSentry` service starts. For the oneshot type, only "yes" takes effect and other values are treated as not starting automatically. For the period type, only "no" does not take effect and other values are treated as starting automatically. |
+| env_file | Optional | String (file path) | "" (empty string, no environment variables are loaded) | Plugin environment variable file path. The file must exist, be a regular file, and be readable, in the `KEY=VALUE` format (lines starting with `#` are comments, and values can be wrapped in double quotes). If the path does not exist, is not a regular file, or is not readable, the configuration value falls back to an empty string. |
+| conflict | Optional | "up", "down", or "kill" | "up" | Conflict detection policy that controls how to handle the situation when the process corresponding to the `task_start` command is already running. "up": no conflict check is performed and the plugin starts directly (default behavior). "down": the startup is rejected if a conflict is detected. "kill": the already running process is terminated first and then started. If it is missing or its value is invalid, the default is "up". <br>Note: Conflict detection performs an item-by-item full comparison of the argv obtained by shell word-splitting of `task_start` with `/proc/<pid>/cmdline` (the command and all parameters must be exactly the same, no more and no less). It does not perform substring fuzzy matching and does not ignore extra parameters. |
+| alarm_id | Optional | Integer, 1001 to 1128 | None (alarm function disabled) | Alarm ID, used to associate with the xalarmd alarm service. The value must be in the range 1001 to 1128, and an already occupied ID cannot be reused. If it is missing or its value is invalid, the alarm function is disabled. |
+| alarm_clear_time | Optional | Non-negative integer (seconds) | 15 (seconds) | Alarm aging and cleanup time, in seconds. Alarm events older than this time are removed from the alarm list. It takes effect only when `alarm_id` is valid. If it is missing or its value is invalid (negative or non-integer), the default is 15 seconds. |
+
+**Note:**
+
+> 1. If a mandatory configuration item (enabled, type, task_start, task_stop) is missing or its value is invalid, the entire configuration file fails to load and the plugin is not managed.
+> 2. The `type` field does not support dynamic modification. When the configuration is reloaded through `sentryctl reload`, if the type value changes, the reload fails.
+> 3. A failed `task_pre` command prevents the plugin from starting; a failed `task_post` command only records a warning log and does not prevent the plugin from stopping.
 
 ## Plugin Function Development
 
@@ -48,8 +89,29 @@ sysSentry provides external interfaces for both Python and C languages.
 
 #### Restrictions on Alarm Reporting
 
-1. Alarm reporting only supports 128 alarm IDs ranging from 1001 to 1128. ID 1001 is reserved for memory inspection, and ID 1002 is reserved for slow I/O detection.
-2. A maximum of 8191 bytes are allowed for alarm reporting. The length is the number of bytes after UTF-8 encoding, so a Chinese character counts as 3 bytes. An over-length alarm is rejected instead of being truncated.
+1. Alarm reporting only supports 128 alarm IDs ranging from 1001 to 1128. The detailed alarm ID constants are as follows:
+
+    | Constant | Value | Description |
+    | --- | --- | --- |
+    | MEMORY_ALARM_ID | 1001 | Alarm ID for memory inspection |
+    | SLOW_IO_ALARM_ID | 1002 | Alarm event ID for slow I/O |
+    | ALARM_REBOOT_EVENT | 1003 | Alarm ID for BMC power-off event |
+    | ALARM_REBOOT_ACK_EVENT | 1004 | Alarm ID for BMC power-off ACK event |
+    | ALARM_OOM_EVENT | 1005 | Alarm ID for OOM event |
+    | ALARM_OOM_ACK_EVENT | 1006 | Alarm ID for OOM ACK event |
+    | ALARM_PANIC_EVENT | 1007 | Alarm ID for panic event |
+    | ALARM_PANIC_ACK_EVENT | 1008 | Alarm ID for panic ACK event |
+    | ALARM_KERNEL_REBOOT_EVENT | 1009 | Alarm ID for kernel reboot event |
+    | ALARM_KERNEL_REBOOT_ACK_EVENT | 1010 | Alarm ID for kernel reboot ACK event |
+    | ALARM_UBUS_MEM_EVENT | 1013 | Alarm ID for UB memory fault event |
+    | ALARM_RAS_SENTRY_EVENT | 1015 | Alarm ID for BMC RAS alarm event |
+    | ALARM_LINK_EVENT | 1016 | Alarm ID for link event |
+    | ALARM_LOCAL_RAS_EVENT | 1017 | Alarm ID for TX credit exhaustion event (NL SSU link credit overtime error) |
+    | SYSSENTRY_DOWN_ALARM_ID | 1128 | Alarm ID for sysSentry service stop alarm |
+
+    The preceding alarm IDs have been occupied by plugins and cannot be reused for new plugins. In addition, 1011, 1012, and 1014 cannot be used either (reserved).
+
+2. A maximum of 8,191 characters are allowed for alarm reporting.
 
 #### Reporting Plugin Alarms Using Python
 
@@ -65,7 +127,7 @@ Install the pysentry_notify software package.
 | ------ | ------------------------------------------------------------ |
 | Description  | The inspection plugin can use this interface to report alarm information to the xalarmd service.             |
 | Parameter  | `alarm_id`: alarm ID, which is an integer.<br>`alarm_level`: alarm severity. The value can be `MINOR_ALM` (minor alarm), `MAJOR_ALM` (major alarm), or `CRITICAL_ALM` (critical alarm).<br>`alarm_type`: alarm type. The value can be `ALARM_TYPE_OCCUR` (alarm generation) or `ALARM_TYPE_RECOVER` (fault recovery).<br>`punc_params`: alarm description, which is a character string.|
-| Restrictions  | 1. The alarm ID ranges from 1001 to 1128. Currently, IDs 1001 (memory inspection) and 1002 (slow I/O detection) have been occupied. It is not advised to use them.<br>2. The alarm description can contain a maximum of 8191 bytes (length after UTF-8 encoding). The communication is in JSON format during slow I/O inspection. For details about the fields in the JSON format, see "Description of the JSON format for reporting slow I/Os" below.|
+| Restrictions  | 1. The alarm ID ranges from 1001 to 1128. Currently, IDs 1001 (memory inspection) and 1002 (slow I/O detection) have been occupied. It is not advised to use them.<br>2. The alarm description can contain a maximum of 8,191 characters. The communication is in JSON format during slow I/O inspection. For details about the fields in the JSON format, see "Description of the JSON format for reporting slow I/Os" below.|
 | Return value| If an alarm is reported successfully, the return value is `True`. Otherwise, the return value is `False`.         |
 
 Description of the JSON format for reporting slow I/Os:
@@ -124,7 +186,7 @@ Install the libxalarm software package.
 The libxalarm-devel package (build dependency, not runtime dependency) also needs to be installed in the development environment.
 
 ```shell
-[root@openEuler ~]# yum install -y libxalam-devel
+[root@openEuler ~]# yum install -y libxalarm-devel
 ```
 
 ##### Unidirectional Communication Interface
@@ -136,9 +198,9 @@ Used to report event alarms to the xalarmd service.
 | Interface  | int xalarm_Report(unsigned short usAlarmId, unsigned char ucAlarmLevel, unsigned char ucAlarmType, char *pucParas); |
 | ------ | ------------------------------------------------------------ |
 | Description  | sysSentry alarm reporting interface, which is used to report alarms to be forwarded to the xalarmd service.    |
-| Parameter  | `usAlarmId`: alarm ID<br>`usAlarmLevel`: alarm severity. The value can be `MINOR_ALM` (minor alarm), `MAJOR_ALM` (major alarm), or `CRITICAL_ALM` (critical alarm).<br>`ucAlarmType`: alarm type. The value can be `ALARM_TYPE_OCCUR` (alarm generation) or `ALARM_TYPE_RECOVER` (fault recovery).<br>`pucParas`: alarm description. The maximum length is 8191 bytes (length after UTF-8 encoding).|
-| Restrictions  | 1. The alarm ID ranges from 1001 to 1128. Currently, IDs 1001 (memory inspection) and 1002 (slow I/O detection) have been occupied. It is not advised to use them.<br>2. The alarm description can contain a maximum of 8191 bytes (length after UTF-8 encoding).|
-| Return value| If the alarm is reported successfully, `0` is returned; otherwise, a value less than `0` is returned.<br>1. `-EINVAL`: invalid argument (`usAlarmId`, `ucAlarmLevel`, or `ucAlarmType` out of range, or `pucParas` is NULL or exceeds the 8191-byte limit). This is a permanent failure; retrying will not help.<br>2. `-ENOTCONN`: failed to build the report socket address. Send the message again.<br>3. `-ECOMM`: failed to send the socket message, or the datagram was incomplete. Send the message again.<br>4. `-ENODEV`: failed to create the socket. Send the message again.|
+| Parameter  | `usAlarmId`: alarm ID<br>`usAlarmLevel`: alarm severity. The value can be `MINOR_ALM` (minor alarm), `MAJOR_ALM` (major alarm), or `CRITICAL_ALM` (critical alarm).<br>`ucAlarmType`: alarm type. The value can be `ALARM_TYPE_OCCUR` (alarm generation) or `ALARM_TYPE_RECOVER` (fault recovery).<br>`pucParas`: alarm description. The maximum length is 8,191 characters.|
+| Restrictions  | 1. The alarm ID ranges from 1001 to 1128. Currently, IDs 1001 (memory inspection) and 1002 (slow I/O detection) have been occupied. It is not advised to use them.<br>2. The alarm description can contain a maximum of 8,191 characters.|
+| Return value| If the alarm is reported successfully, `0` is returned. Otherwise, a value less than `0` is returned.<br>  1. If the return value is `-EINVAL`, the input parameters are invalid (the alarm ID, alarm severity, or alarm type is out of range, or `pucParas` is `NULL` or exceeds the 8,191-character limit). This type of error is a permanent failure and does not require a retry.<br>  2. If the return value is `-ENOTCONN`, the reporting socket address fails to be constructed. You are advised to resend the message.<br>  3. If the return value is `-ECOMM`, the socket message fails to be sent or is sent incompletely. You are advised to resend the message.<br>  4. If the return value is `-ENODEV`, the socket fails to be created. You are advised to resend the message.|
 
 ###### Example
 
@@ -194,20 +256,20 @@ Used to report event messages to the xalarmd service and respond to the messages
 | Parameter  | `register_info`: pointer address of the subscription registration information structure.<br>`id_filter`: ID list of alarms to be subscribed to. It is of the `alarm_subscription_info` structure type. Alarm IDs 1001 to 1128 can be subscribed to. The `alarm_subscription_info` structure contains an array `id_filter` whose length is 128. Each element is of the `int` type, indicating the ID to be subscribed to. The structure also contains a member `len` indicating the array length. The subscription takes effect only after `len` is set to the number of alarm IDs to be subscribed to.|
 | Return value| The return value is an integer. The value `0` indicates that the registration is successful. If the return value is less than `0`, the possible causes are as follows:<br>  1. If the return value is `-ENOTCONN`, the connection to the xalamrd process fails to be established. You are advised to register the invoking again later.<br>  2. If the return value is `-EINVAL`, the possible cause is that the input pointer of `register_info` is null or `id_filter` does not meet the requirements.<br>  3. If the return value is `-ENOMEM`, the memory space application fails.|
 
-| Interface  | void xalarm_unregister_event(struct alarm_register *register_info); |
+| Interface  | void xalarm_unregister_event(struct alarm_register \*\*register_info); |
 | ------ | ------------------------------------------------------------ |
 | Description  | Used to cancel the alarm subscription with the xalarmd service and release the socket connection.                         |
 | Parameter  | `register_info`: `alarm_register` structure type, which is used to store the socket connection for communicating with the xalarmd service, as well as the subscribed alarm ID information.|
 | Return value| No value is returned. If the deregistration fails or the program exits abnormally before the deregistration, the xalarmd service periodically clears invalid socket connections.|
 
-| Interface  | int xalarm_report_event(unsigned short usAlarmId, char *pucParas); |
+| Interface  | int xalarm_report_event(unsigned short usAlarmId, char *pucParas, size_t len); |
 | ------ | ------------------------------------------------------------ |
 | Description  | Used to report alarm information to the xalarmd service.                        |
-| Parameter  | `usAlarmId`: alarm ID, which is an integer.<br>  `pucParas`: alarm description, which is a character string.|
-| Constraints| The alarm ID ranges from 1001 to 1128.<br>  The alarm description can contain a maximum of 8191 bytes (length after UTF-8 encoding).|
-| Return value| If an alarm is reported successfully, `0` is returned. Otherwise, a value less than `0` is returned.<br>  1. If the return value is `-EINVAL`, the input alarm ID exceeds the value range, `pucParas` is null, or the length exceeds 8191 bytes.<br>  2. If the return value is `-ENOTCONN`, the socket connection fails. You are advised to resend the message.<br>  3. If the return value is `-ECOMM`, the socket message fails to be sent. You are advised to resend the message.<br>  4. If the return value is `-ENODEV`, the socket fails to be connected.|
+| Parameter  | `usAlarmId`: alarm ID, which is an integer.<br>  `pucParas`: alarm description, which is a character string.<br>  `len`: length of `pucParas`, excluding `'\0'`.|
+| Constraints| The alarm ID ranges from 1001 to 1128.<br>  The alarm description can contain a maximum of 8,191 characters.|
+| Return value| If an alarm is reported successfully, `0` is returned. Otherwise, a value less than `0` is returned.<br>  1. If the return value is `-EINVAL`, the input alarm ID exceeds the value range, `pucParas` is null, or the length exceeds 8,191 characters.<br>  2. If the return value is `-ENOTCONN`, the socket connection fails. You are advised to resend the message.<br>  3. If the return value is `-ECOMM`, the socket message fails to be sent. You are advised to resend the message.<br>  4. If the return value is `-ENODEV`, the socket fails to be connected.|
 
-| Interface  | int xalarm_get_event(struct alarm_msg*msg, struct alarm_register*register_info); |
+| Interface  | int xalarm_get_event(struct alarm_msg \*msg, struct alarm_register \*register_info); |
 | ------ | ------------------------------------------------------------ |
 | Description  | Used to receive the alarm information subscribed by using `register_info`. It can be invoked for multiple times. Each time the interface is invoked, the program is blocked until the alarm information is received.                         |
 | Parameter  | `msg`: alarm message pointer address. You are advised to use the `memset` function to clear the content before invoking the interface.<br>  `register_info`: `alarm_register` structure type, which is used to store the socket connection for communicating with the xalarmd service, as well as the subscribed alarm ID information.|
@@ -232,7 +294,7 @@ void process_alarm_info(struct alarm_msg* param)
     long long alarmtime;
     char *pucParas;
 
-    alarmid = (param == NULL ? 0 : param->usAlarmId;
+    alarmid = (param == NULL ? 0 : param->usAlarmId);
     alarmtime = (param == NULL ? 0 : ((long long)param->AlarmTime.tv_sec) * TIME_UNIT_MILLISECONDS + (long long)(param->AlarmTime.tv_usec / TIME_UNIT_MILLISECONDS));
     pucParas = (param == NULL ? NULL : param->pucParas);
     printf("plugin notified with [alarmid:%d], [alarmtime: %lld ms], [msg:%s]\n", alarmid, alarmtime, pucParas);
@@ -271,8 +333,324 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    xalarm_unregister_event(register_info);
+    xalarm_unregister_event(&register_info);
 
+    return 0;
+}
+```
+
+### Plugin Event Alarm Subscription
+
+The xalarmd alarm forwarding subsystem built into sysSentry collects alarm information generated during the inspection task process and forwards it to users who have subscribed to such alarms.
+
+#### Python Interface
+
+##### Alarm Subscription Interface (Callback Mode)
+
+###### xalarm_register
+
+| Interface | xalarm_register(callback: callable, id_filter: list) -> int |
+| --- | --- |
+| Description | Registers an alarm receiving callback function to subscribe to alarm information of specified alarm IDs. |
+| Parameters | callback -- Alarm callback function. The function must accept only one parameter, which is used to receive the alarm information object.<br>id_filter -- Alarm ID filter list. The length must be 128. Each element in the list is a Boolean value indicating whether to subscribe to the corresponding alarm ID (index 0 corresponds to alarm ID 1001, and index 127 corresponds to alarm ID 1128). |
+| Restrictions | 1. The length of the alarm ID filter list must be 128.<br>2. The callback function must accept only one parameter.<br>3. Only single-instance registration is currently supported, that is, the same process can register the alarm callback only once. |
+| Return Value | Returns 0 on successful registration, or -1 on failure. |
+
+###### xalarm_unregister
+
+| Interface | xalarm_unregister(clientId: int) -> None |
+| --- | --- |
+| Description | Deregisters a registered alarm callback function to stop receiving alarm information. |
+| Parameters | clientId -- Client ID, integer type. |
+| Restrictions | clientId is not used. Currently, only a single client can be registered or deregistered, so clientId can only be 0 at present. |
+| Return Value | No return value. |
+
+###### xalarm_upgrade
+
+| Interface | xalarm_upgrade(clientId: int, id_filter: list) -> bool |
+| --- | --- |
+| Description | Updates the registered alarm ID subscription list to dynamically adjust the subscribed alarm types. |
+| Parameters | clientId -- Client ID, integer type.<br>id_filter -- New alarm ID filter list. The length must be 128. |
+| Restrictions | 1. clientId can only be 0 at present.<br>2. The length of the alarm ID filter list must be 128.<br>3. Alarm registration must be completed before subscription updates can be performed. |
+| Return Value | Returns True on successful update, or False on failure. |
+
+###### xalarm_getid
+
+| Interface | xalarm_getid(alarm_info: Xalarm) -> int |
+| --- | --- |
+| Description | Obtains the alarm ID from the alarm information object. |
+| Parameters | alarm_info -- Alarm information object, of type Xalarm. |
+| Return Value | Returns the alarm ID, integer type. Returns 0 if alarm_info is empty. |
+
+###### xalarm_getlevel
+
+| Interface | xalarm_getlevel(alarm_info: Xalarm) -> int |
+| --- | --- |
+| Description | Obtains the alarm level from the alarm information object. |
+| Parameters | alarm_info -- Alarm information object, of type Xalarm. |
+| Return Value | Returns the alarm level, integer type. The value range is: MINOR_ALM (minor alarm), MAJOR_ALM (major alarm), or CRITICAL_ALM (critical alarm). Returns 0 if alarm_info is empty. |
+
+###### xalarm_gettype
+
+| Interface | xalarm_gettype(alarm_info: Xalarm) -> int |
+| --- | --- |
+| Description | Obtains the alarm type from the alarm information object. |
+| Parameters | alarm_info -- Alarm information object, of type Xalarm. |
+| Return Value | Returns the alarm type, integer type. The value range is: ALARM_TYPE_OCCUR (alarm generated) or ALARM_TYPE_RECOVER (fault recovered). Returns 0 if alarm_info is empty. |
+
+###### xalarm_gettime
+
+| Interface | xalarm_gettime(alarm_info: Xalarm) -> int |
+| --- | --- |
+| Description | Obtains the alarm generation time from the alarm information object. |
+| Parameters | alarm_info -- Alarm information object, of type Xalarm. |
+| Return Value | Returns the alarm time, integer type, in milliseconds. Returns 0 if alarm_info is empty. |
+
+###### xalarm_getdesc
+
+| Interface | xalarm_getdesc(alarm_info: Xalarm) -> str |
+| --- | --- |
+| Description | Obtains the alarm description from the alarm information object. |
+| Parameters | alarm_info -- Alarm information object, of type Xalarm. |
+| Return Value | Returns the alarm description, string type. Returns None if alarm_info is empty or decoding fails. |
+
+###### Example
+
+The following example shows how to register an alarm callback function and process the received alarm information:
+
+```python
+import time
+from xalarm.register_xalarm import (
+    xalarm_register,
+    xalarm_unregister,
+    xalarm_getid,
+    xalarm_getlevel,
+    xalarm_gettype,
+    xalarm_gettime,
+    xalarm_getdesc
+)
+
+ALARM_RAS_SENTRY_EVENT = 1015
+
+def alarm_handler(alarm_info):
+    alarm_id = xalarm_getid(alarm_info)
+    alarm_level = xalarm_getlevel(alarm_info)
+    alarm_type = xalarm_gettype(alarm_info)
+    alarm_time = xalarm_gettime(alarm_info)
+    alarm_desc = xalarm_getdesc(alarm_info)
+
+    print(f"Received alarm:")
+    print(f"  ID: {alarm_id}")
+    print(f"  Level: {alarm_level}")
+    print(f"  Type: {alarm_type}")
+    print(f"  Time: {alarm_time} ms")
+    print(f"  Description: {alarm_desc}")
+
+if __name__ == "__main__":
+    # Create an ID filter and subscribe to alarm information of only specific alarm IDs
+    id_filter = [False] * 128
+    id_filter[ALARM_RAS_SENTRY_EVENT - 1001] = True # Enable BMC RAS alarm event
+
+    client_id = xalarm_register(alarm_handler, id_filter)
+    if client_id != 0:
+        print("Alarm registration failed")
+        exit(1)
+
+    print("Alarm registration succeeded, waiting to receive alarms...")
+    time.sleep(100)
+
+    # Deregister when the program exits
+    xalarm_unregister(client_id)
+```
+
+#### C Interface
+
+##### Installing Related Software Packages
+
+libxalarm is a C-language alarm reporting and subscription library provided by sysSentry for communicating with the xalarmd service. You need to install the related software packages before using it:
+
+```shell
+[root@openEuler ~]# yum install -y libxalarm
+```
+
+The development environment also requires the libxalarm-devel package (a build dependency, not a runtime dependency):
+
+```shell
+[root@openEuler ~]# yum install -y libxalarm-devel
+```
+
+##### Header File Reference
+
+When using the libxalarm interface, include the following header file:
+
+```c
+#include <xalarm/register_xalarm.h>
+```
+
+You need to link the libxalarm library when compiling:
+
+```shell
+gcc your_program.c -o your_program -lxalarm
+```
+
+##### Data Structure Description
+
+###### alarm_info Structure
+
+Alarm information structure, used for the socket communication format.
+
+```c
+struct alarm_info {
+    unsigned short usAlarmId;       // Alarm ID
+    unsigned char ucAlarmLevel;     // Alarm level
+    unsigned char ucAlarmType;      // Alarm category
+    struct timeval AlarmTime;       // Alarm generation timestamp
+    char pucParas[ALARM_INFO_MAX_PARAS_LEN];  // Alarm description information
+};
+```
+
+###### alarm_msg Structure
+
+Alarm message structure, used to obtain alarm information through event subscription.
+
+```c
+struct alarm_msg {
+    unsigned short usAlarmId;       // Alarm ID
+    struct timeval AlarmTime;       // Alarm generation timestamp
+    char pucParas[ALARM_INFO_MAX_PARAS_LEN];  // Alarm description information
+};
+```
+
+###### alarm_subscription_info Structure
+
+Alarm subscription information structure, used to specify the subscribed alarm ID list.
+
+```c
+struct alarm_subscription_info {
+    int id_list[MAX_NUM_OF_ALARM_ID];  // Subscribed alarm ID list
+    unsigned int len;                   // List length
+};
+```
+
+##### Alarm Subscription Interface (Callback Mode)
+
+###### xalarm_Register
+
+| Interface | int xalarm_Register(alarm_callback_func callback, struct alarm_subscription_info id_filter); |
+| --- | --- |
+| Description | Registers an alarm subscription to receive alarm information through a callback function. |
+| Parameters | callback -- Alarm callback function, of type void (\*)(struct alarm_info \*)<br>id_filter -- Alarm subscription information that specifies the subscribed alarm ID list. |
+| Restrictions | 1. The callback function cannot be NULL.<br>2. id_filter.len cannot exceed 128.<br>3. Each alarm ID in id_filter must be in the range 1001-1128.<br>4. Multithreaded use is not supported; it is not a signal-safe function.<br>5. The same process can only register once.<br>6. In the alarm_subscription_info input parameter, the value of len must be consistent with the number of alarm IDs the user fills into id_list. |
+| Return Value | Returns 0 on success, or -1 on failure. |
+
+Callback function type definition:
+
+```c
+typedef void (*alarm_callback_func)(struct alarm_info *palarm);
+```
+
+###### xalarm_UnRegister
+
+| Interface | void xalarm_UnRegister(int client_id); |
+| --- | --- |
+| Description | Cancels the alarm subscription registration to stop receiving alarm information. |
+| Parameters | client_id -- Client ID. Currently, only 0 can be passed in. |
+| Restrictions | client_id must be 0. |
+| Return Value | None. |
+
+###### xalarm_Upgrade
+
+| Interface | bool xalarm_Upgrade(struct alarm_subscription_info id_filter, int client_id); |
+| --- | --- |
+| Description | Updates the subscribed alarm ID list. |
+| Parameters | id_filter -- New alarm subscription information.<br>client_id -- Client ID. Currently, only 0 can be passed in. |
+| Restrictions | 1. Must have been registered through xalarm_Register.<br>2. client_id must be 0.<br>3. id_filter.len cannot exceed 128.<br>4. Each alarm ID in id_filter must be in the range 1001-1128. |
+| Return Value | Returns true on success, or false on failure. |
+
+###### xalarm_getid
+
+| Interface | unsigned short xalarm_getid(const struct alarm_info *palarm); |
+| --- | --- |
+| Description | Obtains the alarm ID. |
+| Parameters | palarm -- Pointer to the alarm information structure. |
+| Return Value | Returns the alarm ID. Returns 0 if palarm is NULL. |
+
+###### xalarm_getlevel
+
+| Interface | unsigned char xalarm_getlevel(const struct alarm_info *palarm); |
+| --- | --- |
+| Description | Obtains the alarm level. |
+| Parameters | palarm -- Pointer to the alarm information structure. |
+| Return Value | Returns the alarm level (MINOR_ALM/MAJOR_ALM/CRITICAL_ALM). Returns 0 if palarm is NULL, indicating that the alarm level cannot be obtained. |
+
+###### xalarm_gettype
+
+| Interface | unsigned char xalarm_gettype(const struct alarm_info *palarm); |
+| --- | --- |
+| Description | Obtains the alarm category. |
+| Parameters | palarm -- Pointer to the alarm information structure. |
+| Return Value | Returns the alarm category (ALARM_TYPE_OCCUR/ALARM_TYPE_RECOVER). Returns 0 if palarm is NULL. |
+
+###### xalarm_gettime
+
+| Interface | long long xalarm_gettime(const struct alarm_info *palarm); |
+| --- | --- |
+| Description | Obtains the alarm timestamp. |
+| Parameters | palarm -- Pointer to the alarm information structure. |
+| Return Value | Returns the alarm timestamp (milliseconds). Returns 0 if the time is abnormal. |
+
+###### xalarm_getdesc
+
+| Interface | char \*xalarm_getdesc(const struct alarm_info \*palarm); |
+| --- | --- |
+| Description | Obtains the alarm description information. |
+| Parameters | palarm -- Pointer to the alarm information structure. |
+| Return Value | Returns a pointer to the alarm description information string. Returns NULL if palarm is NULL. |
+
+###### Example
+
+```c
+#include <stdio.h>
+#include <xalarm/register_xalarm.h>
+
+void alarm_handler(struct alarm_info *palarm)
+{
+    printf("Received alarm id: %d\n", xalarm_getid(palarm));
+    printf("Alarm level: %d\n", xalarm_getlevel(palarm));
+    printf("Alarm message: %s\n", xalarm_getdesc(palarm));
+}
+
+int main(int argc, char **argv)
+{
+    struct alarm_subscription_info id_filter;
+    id_filter.id_list[0] = ALARM_OOM_EVENT;
+    id_filter.id_list[1] = ALARM_PANIC_EVENT;
+    id_filter.len = 2;
+
+    int client_id = xalarm_Register(alarm_handler, id_filter);
+    if (client_id != 0) {
+        printf("register failed.\n");
+        return -1;
+    }
+
+    // Wait to receive alarms...
+    sleep(60);
+
+    // Dynamically update the subscription list
+    struct alarm_subscription_info new_filter;
+    new_filter.id_list[0] = ALARM_OOM_EVENT;
+    new_filter.id_list[1] = ALARM_KERNEL_REBOOT_EVENT;
+    new_filter.len = 2;
+
+    bool ret = xalarm_Upgrade(new_filter, client_id);
+    if (!ret) {
+        printf("upgrade failed.\n");
+    } else {
+        // Wait to receive new event alarms...
+        sleep(60);
+    }
+
+    xalarm_UnRegister(client_id);
     return 0;
 }
 ```
@@ -303,7 +681,7 @@ It is recommended that the log level be set to `info` when the program is runnin
 
 The logs of the sysSentry framework and plugins are automatically rotated based on the `logrotate` mechanism. Log rotation is a system management technology used to manage the size and number of log files and prevent log files from occupying too much disk space.
 
-Each time `logrotate` is triggered, the system checks the size of the log files of the sysSentry framework and plugins. If the size of a log file exceeds 4096 KB, `logrotate` is performed. The logs of a plugin or service can be rotated twice at most, and the rotated logs are compressed.
+Each time `logrotate` is triggered, the system checks the size of the log files of the sysSentry framework and plugins. If the size of a log file exceeds 4,096 KB, `logrotate` is performed. The logs of a plugin or service can be rotated twice at most, and the rotated logs are compressed.
 
 ##### Example of Plugin Log Rotation Configuration
 
@@ -330,7 +708,7 @@ The meaning of each configuration item is as follows:
 - `notifempty` indicates that log files are not dumped if they are empty. The default value of the configuration item is recommended.
 - `copytruncate` indicates that the current log file is copied and then cleared during log dump, and the copied file is compressed. This configuration item is usually used for log files that are being used by system processes to ensure that the processes can continue to write new logs. The default value of the configuration item is recommended.
 - `rotate 2` indicates that two old log files are retained after the rotation operation. Once the number of old log files exceeds two, `logrotate` automatically deletes the old log files to release space for new log files. You can define the number of log files as required.
-- `size +4096k` indicates that log dump is automatically triggered when the size of a log file exceeds 4096 KB. You can define the file size as required.
+- `size +4096k` indicates that log dump is automatically triggered when the size of a log file exceeds 4,096 KB. You can define the file size as required.
 - `hourly` indicates that log rotation is performed every hour. The value can be `hourly`, `daily`, `weekly`, `monthly`, and others. In this example, `logrotate` rotates log files every hour. It is recommended that this item be configured to `hourly` by default.
 
 ##### Changing the Plugin Log Rotation Configuration
@@ -420,16 +798,16 @@ Type "help", "copyright", "credits" or "license" for more information.
 
 #### C Language Inspection Result Reporting Interface
 
-Install the libxlaram software package.
+Install the libxalarm software package.
 
 ```shell
-[root@openEuler ~]# yum install -y libxlaram
+[root@openEuler ~]# yum install -y libxalarm
 ```
 
 The libxalarm-devel package (build dependency, not runtime dependency) also needs to be installed in the development environment.
 
 ```shell
-[root@openEuler ~]# yum install -y libxalam-devel
+[root@openEuler ~]# yum install -y libxalarm-devel
 ```
 
 `Structure` RESULT_LEVEL <a id="resultlevel_c"></a>
@@ -489,7 +867,7 @@ The sysSentry software contains the sentryCollector service, which is used for d
 
 ### I/O Data Collection
 
-The sentryCollector service can periodically collect data of specified disks using either of the following solution:
+The sentryCollector service can periodically collect data of specified disks using either of the following solutions:
 
 - Kernel lock-free collection: The kernel collects data and reports the collection result to the user mode for reading. The kernel needs to be recompiled.
 - eBPF-based collection: Data is collected via eBPF-based kernel tracing without recompiling the kernel.
@@ -499,21 +877,22 @@ The sentryCollector service can periodically collect data of specified disks usi
 The differences between kernel lock-free collection and eBPF-based collection are as follows:
 
 1. Different collection stages
-An I/O is divided into multiple stages from its occurrence to completion. The following table lists the stages supported by the two collection solutions.
 
-| Stage        | bio    | rq_driver | throtl   | wbt    | gettag | plug     | deadline | bpf      | requeue  | hctx     |
-| ------------ | ------ | --------- | -------- | ------ | ------ | -------- | -------- | -------- | -------- | -------- |
-| Kernel lock-free collection| Supported| Supported   | Supported  | Supported| Supported| Supported  | Supported  | Supported  | Supported  | Supported  |
-| eBPF-based collection    | Supported| Supported   | Not supported| Supported| Supported| Not supported| Not supported| Not supported| Not supported| Not supported|
+    An I/O is divided into multiple stages from its occurrence to completion. The following table lists the stages supported by the two collection solutions.
 
-1. Different types of I/Os that are collected
+    | Stage        | bio    | rq_driver | throtl   | wbt    | gettag | plug     | deadline | bpf      | requeue  | hctx     |
+    | ------------ | ------ | --------- | -------- | ------ | ------ | -------- | -------- | -------- | -------- | -------- |
+    | Kernel lock-free collection| Supported| Supported   | Supported  | Supported| Supported| Supported  | Supported  | Supported  | Supported  | Supported  |
+    | eBPF-based collection    | Supported| Supported   | Not supported| Supported| Supported| Not supported| Not supported| Not supported| Not supported| Not supported|
 
-| I/O Type | Kernel Lock-free Collection| eBPF-based Collection| Data  |
-| ------- | ------------ | -------- | ---------- |
-| read    | Supported      | Supported  | Read I/O      |
-| write   | Supported      | Supported  | Write I/O      |
-| flush   | Supported      | Not supported| Flush I/O  |
-| discard | Supported      | Not supported| Discard I/O|
+2. Different types of I/Os that are collected
+
+    | I/O Type | Kernel Lock-free Collection| eBPF-based Collection| Data  |
+    | ------- | ------------ | -------- | ---------- |
+    | read    | Supported      | Supported  | Read I/O      |
+    | write   | Supported      | Supported  | Write I/O      |
+    | flush   | Supported      | Not supported| Flush I/O  |
+    | discard | Supported      | Not supported| Discard I/O|
 
 Except for the preceding two differences, the data types and supported systems for the kernel lock-free collection are the same as those for the eBPF-based collection.
 
