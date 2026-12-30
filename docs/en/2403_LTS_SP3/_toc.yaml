@@ -8,16 +8,20 @@ sections:
     href: ./installation_and_usage.md
   - label: Inspection Plugin
     sections:
-      - label: Plugin Introduction
+      - label: Plugins
         href: ./plugins.md
-      - label: Slow I/O Plugin
+      - label: Slow I/O Detection Plugins
         sections:
-            - label: AI Threshold-Based Slow Drive Detection Plugin
+            - label: AI Threshold-based Slow Drive Detection Plugin
               href: ./ai_block_io_plugin.md
-            - label: Average Threshold-Based Slow Drive Detection Plugin
+            - label: Average Threshold-based Slow Drive Detection Plugin
               href: ./avg_block_io_plugin.md
-      - label: UBPRM
+      - label: sentry_msg_monitor
         href: ./sentry_msg_monitor.md
+      - label: bmc_ras_sentry_plugin
+        href: ./bmc_ras_sentry_plugin.md
+      - label: CPU Fault Inspection Plugin
+        href: ./cpu_fault_inspection_plugin.md
   - label: FAQs
     href: ./question_and_answer.md
   - label: Secondary Development Guide
