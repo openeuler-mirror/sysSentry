@@ -1,0 +1,28 @@
+label: sysSentry User Guide
+isManual: true
+description: Fault Inspection Framework
+sections: 
+  - label: Introduction
+    href: ./syssentry_introduction.md
+  - label: Installing sysSentry
+    href: ./installation_and_usage.md
+  - label: Inspection Plugin
+    sections:
+      - label: Plugins
+        href: ./plugins.md
+      - label: Slow I/O Detection Plugins
+        sections:
+            - label: AI Threshold-based Slow Drive Detection Plugin
+              href: ./ai_block_io_plugin.md
+            - label: Average Threshold-based Slow Drive Detection Plugin
+              href: ./avg_block_io_plugin.md
+      - label: sentry_msg_monitor
+        href: ./sentry_msg_monitor.md
+      - label: bmc_ras_sentry_plugin
+        href: ./bmc_ras_sentry_plugin.md
+      - label: CPU Fault Inspection Plugin
+        href: ./cpu_fault_inspection_plugin.md
+  - label: FAQs
+    href: ./question_and_answer.md
+  - label: Secondary Development Guide
+    href: ./developer_guide.md
