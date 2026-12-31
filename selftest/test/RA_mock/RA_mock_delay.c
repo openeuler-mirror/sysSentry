@@ -43,16 +43,21 @@ int main(int argc, char **argv)
 
     while (true) {
         printf("Waiting for plugin msg ... \n");
+        fflush(stdout);
 
         ret = xalarm_get_event(&msg, register_info);
         if (ret < 0) {
             printf("Failed to get msg, ret is [%d]\n", ret);
+            fflush(stdout);
             break;
         }
 
         print_alarm_info(&msg);
+        fflush(stdout);
     }
 
     xalarm_unregister_event(&register_info);
+    printf("RA_mock unregistered, exiting\n");
+    fflush(stdout);
     return 0;
 }

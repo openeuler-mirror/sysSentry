@@ -90,6 +90,12 @@ function cpu_online() {
 function pre_cpu_sentry_ko() {
     modprobe cpu_inspect || return 1
     if [[ ! -e test/inspector_test/inspector_test.ko ]]; then
+        local kernel_devel="kernel-devel-$(uname -r)"
+        if ! rpm -qa kernel-devel | grep -qF "${kernel_devel}"; then
+            if ! yum install "${kernel_devel}" -y >/dev/null 2>&1; then
+                return 1
+            fi
+        fi
         cd test/inspector_test/
         make || return 1
         cd -

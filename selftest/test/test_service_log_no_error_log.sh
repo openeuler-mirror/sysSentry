@@ -15,6 +15,8 @@ function pre_test() {
     systemctl stop sysSentry.socket sysSentry.service 2>/dev/null
     systemctl stop xalarmd.socket xalarmd.service 2>/dev/null
 
+    [ -f /etc/sysSentry/tasks/rasdaemon.mod ] && yum install rasdaemon -y >/dev/null 2>&1
+
     echo > /var/log/sysSentry/sysSentry.log
     echo > /var/log/sysSentry/xalarm.log
 
