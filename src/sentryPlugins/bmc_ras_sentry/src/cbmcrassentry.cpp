@@ -520,7 +520,10 @@ std::string CBMCRasSentry::GetHiraidadmCtrlSN(int ctrlId)
         }
     }
 
-    auto ctrlSN = json_object_get_string(ctrlSNObj);
+    // ctrlSNObj is owned by dataObj: copy the string before releasing dataObj,
+    // otherwise the returned std::string is built from freed memory.
+    const char *ctrlSNStr = json_object_get_string(ctrlSNObj);
+    std::string ctrlSN = (ctrlSNStr != nullptr) ? ctrlSNStr : "";
 
     json_object_put(dataObj);
     return ctrlSN;
