@@ -265,7 +265,7 @@ int main(int argc, char **argv)
     process_alarm_info(&msg);
     sleep(SLEEP_TIME);
 
-    ret = xalarm_report_event(ALARM_REBOOT_ACK_EVENT, "Reboot ACK");
+    ret = xalarm_report_event(ALARM_REBOOT_ACK_EVENT, "Reboot ACK", strlen("Reboot ACK"));
     if (ret < 0) {
         perror("Failed to send msg\n");
         return 1;
